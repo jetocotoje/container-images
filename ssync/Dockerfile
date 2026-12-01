@@ -15,7 +15,7 @@ RUN cargo install --locked --root /out \
 FROM ${GO_BASE} AS age
 
 # renovate: datasource=github-tags depName=FiloSottile/age extractVersion=^v(?<version>.+)$
-ARG AGE_VERSION=1.3.2
+ARG AGE_VERSION=1.4.0
 
 RUN CGO_ENABLED=0 GOBIN=/out/bin go install -trimpath -ldflags="-s -w" "filippo.io/age/cmd/...@v${AGE_VERSION}"
 
