@@ -4,7 +4,7 @@ ARG BGUTIL_VERSION=2.0.2@sha256:d7d34108b76e52c7d3b575fe9e797e4bf41c1b2a08f80c52
 
 FROM brainicism/bgutil-ytdlp-pot-provider:${BGUTIL_VERSION} AS upstream
 
-FROM node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends libexpat1 \
