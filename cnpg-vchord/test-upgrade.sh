@@ -17,7 +17,14 @@ kind_cluster=cnpg-upgrade
 pod=vchord-1
 
 kind create cluster --name "$kind_cluster" --wait 180s
-kind load docker-image --name "$kind_cluster" "$from" "$to"
+platform="$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
+archive="$(mktemp)"
+for image in "$from" "$to"; do
+    # kind imports every platform of an image, and a pulled index lacks the others' layers.
+    docker save --platform "$platform" --output "$archive" "$image"
+    kind load image-archive --name "$kind_cluster" "$archive"
+done
+rm "$archive"
 kubectl apply --server-side \
     -f "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v${CNPG_VERSION}/cnpg-${CNPG_VERSION}.yaml"
 kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=180s
