@@ -65,6 +65,12 @@
       "matchFileNames": ["cnpg-vchord/service.json"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "One branch per PostgreSQL major for cnpg-vchord base image releases, so each rebuilds the variants once",
+      "matchFileNames": ["cnpg-vchord/service.json"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "cnpg-vchord PostgreSQL {{{newMajor}}} base images"
     }
   ],
 
