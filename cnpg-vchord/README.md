@@ -67,9 +67,3 @@ vchord is licensed under AGPL-3.0. Its source code for the version in an image's
 [pgsty/vchord](https://github.com/pgsty/vchord), for example
 [`1.5.0`](https://github.com/pgsty/vchord/tree/1.5.0). The CloudNativePG base images come from
 [cloudnative-pg/postgres-containers](https://github.com/cloudnative-pg/postgres-containers).
-
-## Maintenance
-
-Each variant in `service.json` pins its base image as `PG_VERSION`, `FLAVOUR`, `OS` and `PG_DIGEST`, kept in that
-order on one line so Renovate's regex manager finds it. Renovate bumps each pin within its PostgreSQL major, flavour and
-OS, and bumps `VCHORD_VERSION` in the `Dockerfile`.
