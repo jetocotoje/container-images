@@ -45,7 +45,7 @@
       "versioning": "regex:^[vV]?(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?:-(?<compatibility>.*))?$"
     },
     {
-      "matchCategories": ["!docker"],
+      "matchDatasources": ["!docker"],
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true,
       "automergeType": "branch",
@@ -70,7 +70,8 @@
       "description": "One branch per PostgreSQL major for cnpg-vchord base image releases, so each rebuilds the variants once",
       "matchFileNames": ["cnpg-vchord/service.json"],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "cnpg-vchord PostgreSQL {{{newMajor}}} base images"
+      "groupName": "cnpg-vchord PostgreSQL {{{newMajor}}} base images",
+      "groupSlug": "cnpg-vchord-postgresql-{{{newMajor}}}"
     }
   ],
 
