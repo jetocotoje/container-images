@@ -22,6 +22,7 @@ ARG_LINE = re.compile(r"^\s*ARG\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*(?:#.*)
 # Version args may pin the base image digest (e.g. 12.0@sha256:...); tags use
 # the bare version.
 DIGEST_SUFFIX = re.compile(r"@sha256:[0-9a-f]{64}$")
+UNFILLED = re.compile(r"{[^{}]+}")
 
 
 def parse_args(dockerfile: pathlib.Path, names: List[str]) -> Dict[str, str]:
@@ -61,14 +62,25 @@ def parse_build_args(lines: str) -> Dict[str, str]:
     return values
 
 
+def template_values(
+    dockerfile: pathlib.Path, version_args: List[str], build_args: str
+) -> Dict[str, str]:
+    values = parse_args(dockerfile, version_args)
+    values.update(parse_build_args(build_args))
+    return values
+
+
+def fill_template(template: str, values: Dict[str, str]) -> str:
+    for arg, value in values.items():
+        template = template.replace(f"{{{arg}}}", value)
+    return template
+
+
 def render_tags(image: str, templates: List[str], values: Dict[str, str]) -> List[str]:
     rendered: List[str] = []
     for template in templates:
-        tag_value = template
-        for arg, value in values.items():
-            tag_value = tag_value.replace(f"{{{arg}}}", value)
-
-        if re.search(r"{[^{}]+}", tag_value):
+        tag_value = fill_template(template, values)
+        if UNFILLED.search(tag_value):
             print(f"Skipping template '{template}' -> '{tag_value}' (missing values)")
             continue
 
@@ -122,9 +134,7 @@ def main(argv: List[str] | None = None) -> int:
         write_output([])
         return 0
 
-    dockerfile = pathlib.Path(args.dockerfile)
-    values = parse_args(dockerfile, version_args)
-    values.update(parse_build_args(args.build_args))
+    values = template_values(pathlib.Path(args.dockerfile), version_args, args.build_args)
     extra_tags = render_tags(args.image, templates, values)
 
     if not extra_tags:
