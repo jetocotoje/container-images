@@ -40,8 +40,9 @@ from typing import Dict, Iterable, List, Sequence, Set, Tuple
 import render_extra_tags as renderer
 
 ZERO_SHA = "0" * 40
-# README-only updates should not trigger builds.
-IGNORED_TOP_LEVEL_ENTRIES = {"README", "README.md"}
+# README-only updates, at the top level or of a service, should not trigger
+# builds.
+IGNORED_READMES = {"README", "README.md"}
 # Platforms need a runner that executes them natively; anything unlisted
 # fails fast on the default runner instead of silently falling back to QEMU.
 PLATFORM_RUNNERS = {
@@ -73,11 +74,10 @@ def load_dirs_from_stdout(stdout: str) -> List[str]:
     for line in stdout.splitlines():
         if not line:
             continue
-        parts = line.split("/", 1)
-        top = parts[0]
-        if top in IGNORED_TOP_LEVEL_ENTRIES:
+        parts = line.split("/")
+        if len(parts) <= 2 and parts[-1] in IGNORED_READMES:
             continue
-        dirs.add(top)
+        dirs.add(parts[0])
     return sorted(dirs)
 
 

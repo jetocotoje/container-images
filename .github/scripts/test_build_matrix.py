@@ -293,6 +293,18 @@ class SelectServicesTest(unittest.TestCase):
         )
 
 
+class LoadDirsFromStdoutTest(unittest.TestCase):
+    def test_ignores_top_level_and_service_readmes(self) -> None:
+        stdout = "README.md\ncnpg-vchord/README.md\nlidarr/README\njellyfin/Dockerfile\n"
+
+        self.assertEqual(builder.load_dirs_from_stdout(stdout), ["jellyfin"])
+
+    def test_keeps_readmes_below_a_service_dir(self) -> None:
+        stdout = "bgutil/files/README.md\n"
+
+        self.assertEqual(builder.load_dirs_from_stdout(stdout), ["bgutil"])
+
+
 class ChangedTopLevelDirsTest(unittest.TestCase):
     def test_moving_a_file_out_of_a_service_reports_the_service(self) -> None:
         tmp = tempfile.TemporaryDirectory()
