@@ -23,8 +23,9 @@ published: always in a rebuild, and on every event for services whose
 ``service.json`` sets ``"smokeEveryBuild": true``.
 
 A service whose ``service.json`` sets ``"variants": {"<variant>": {"<ARG>":
-"<value>"}}`` publishes one image per variant. Only variant entries carry ``variant``, ``key`` (``<service>-<variant>``, unique
-per published image) and ``build_args`` (``ARG=value`` lines).
+"<value>"}}`` publishes one image per variant. Only variant entries carry
+``variant``, ``key`` (``<service>-<variant>``, unique per published image) and
+``build_args`` (``ARG=value`` lines).
 """
 
 from __future__ import annotations
