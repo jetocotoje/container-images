@@ -35,7 +35,9 @@ import os
 import pathlib
 import subprocess
 import sys
-from typing import Dict, Iterable, List, Sequence, Set
+from typing import Dict, Iterable, List, Sequence, Set, Tuple
+
+import render_extra_tags as renderer
 
 ZERO_SHA = "0" * 40
 # README-only updates should not trigger builds.
@@ -184,6 +186,38 @@ def expand_matrix_entries(
     return entries
 
 
+def variant_tag_errors(services: Sequence[Dict[str, str]]) -> List[str]:
+    errors: List[str] = []
+    owners: Dict[Tuple[str, str], str] = {}
+    for svc in services:
+        if "variant" not in svc:
+            continue
+        cfg = json.loads(pathlib.Path(svc["dir"], "service.json").read_text())
+        values = renderer.template_values(
+            pathlib.Path(svc["dockerfile"]),
+            cfg.get("versionArgs", []),
+            svc["build_args"],
+        )
+        for template in cfg.get("tagTemplates", []):
+            tag = renderer.fill_template(template, values)
+            owner = owners.setdefault((svc["name"], tag), svc["key"])
+            if renderer.UNFILLED.search(tag):
+                errors.append(
+                    f"{svc['key']}: tag template {template!r} renders {tag!r}, "
+                    "which still has unfilled values"
+                )
+            elif tag == "latest":
+                errors.append(
+                    f"{svc['key']}: tag template {template!r} renders 'latest', "
+                    "which variants must not publish"
+                )
+            elif owner != svc["key"]:
+                errors.append(
+                    f"{svc['key']}: tag {tag!r} is also rendered for {owner}"
+                )
+    return errors
+
+
 def select_services(
     services: Sequence[Dict[str, str]],
     changed_dirs: Iterable[str],
@@ -247,6 +281,12 @@ def main() -> int:
         changed_dirs = changed_top_level_dirs(base)
         selected = select_services(services, changed_dirs)
     has_work = bool(selected)
+
+    errors = variant_tag_errors(selected)
+    if errors:
+        for error in errors:
+            print(f"Variant tag error: {error}", file=sys.stderr)
+        return 1
 
     build_matrix = {"include": expand_matrix_entries(selected)}
     merge_matrix = {"include": selected}

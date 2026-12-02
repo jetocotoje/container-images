@@ -202,6 +202,84 @@ class VariantMatrixTest(unittest.TestCase):
         )
 
 
+class VariantTagErrorsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(tmp.name)
+
+    def write(self, name: str, cfg: dict) -> None:
+        pathlib.Path(name).mkdir()
+        pathlib.Path(name, "Dockerfile").write_text("ARG VCHORD_VERSION=1.1.1\n")
+        pathlib.Path(name, "service.json").write_text(
+            json.dumps({"versionArgs": ["VCHORD_VERSION"], **cfg})
+        )
+
+    def errors(self, templates: list[str]) -> list[str]:
+        self.write(
+            "pg",
+            {
+                "tagTemplates": templates,
+                "variants": {
+                    "18-bookworm": {"PG_MAJOR": "18", "OS": "bookworm"},
+                    "19-bookworm": {"PG_MAJOR": "19", "OS": "bookworm"},
+                },
+            },
+        )
+        return builder.variant_tag_errors(builder.load_services())
+
+    def test_accepts_distinct_filled_tags(self) -> None:
+        self.assertEqual(self.errors(["{VCHORD_VERSION}-{PG_MAJOR}", "{PG_MAJOR}"]), [])
+
+    def test_rejects_a_tag_rendered_by_two_variants(self) -> None:
+        self.assertEqual(
+            self.errors(["{PG_MAJOR}-{OS}", "{OS}"]),
+            ["pg-19-bookworm: tag 'bookworm' is also rendered for pg-18-bookworm"],
+        )
+
+    def test_rejects_latest(self) -> None:
+        self.assertIn(
+            "pg-18-bookworm: tag template 'latest' renders 'latest', "
+            "which variants must not publish",
+            self.errors(["{PG_MAJOR}", "latest"]),
+        )
+
+    def test_rejects_a_template_with_unfilled_values(self) -> None:
+        self.assertEqual(
+            self.errors(["{PG_MAJOR}-{FLAVOUR}"]),
+            [
+                "pg-18-bookworm: tag template '{PG_MAJOR}-{FLAVOUR}' renders "
+                "'18-{FLAVOUR}', which still has unfilled values",
+                "pg-19-bookworm: tag template '{PG_MAJOR}-{FLAVOUR}' renders "
+                "'19-{FLAVOUR}', which still has unfilled values",
+            ],
+        )
+
+    def test_ignores_services_without_variants(self) -> None:
+        self.write("plain", {"tagTemplates": ["{MISSING}", "latest"]})
+
+        self.assertEqual(builder.variant_tag_errors(builder.load_services()), [])
+
+    def test_main_fails_before_emitting_a_matrix(self) -> None:
+        self.write(
+            "pg",
+            {
+                "scheduledRebuild": True,
+                "tagTemplates": ["{OS}"],
+                "variants": {"a": {"OS": "bookworm"}, "b": {"OS": "bookworm"}},
+            },
+        )
+        output = pathlib.Path("github_output")
+        output.touch()
+        with mock.patch.dict(
+            os.environ, {"REBUILD": "true", "GITHUB_OUTPUT": str(output)}
+        ):
+            self.assertEqual(builder.main(), 1)
+        self.assertEqual(output.read_text(), "")
+
+
 class SelectServicesTest(unittest.TestCase):
     def test_selects_services_whose_dir_changed(self) -> None:
         selected = builder.select_services([service("linux/amd64")], ["librespeed", ".github"])
