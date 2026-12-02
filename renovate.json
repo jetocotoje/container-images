@@ -61,17 +61,17 @@
       "automerge": false
     },
     {
-      "description": "Each cnpg-vchord variant stays on its PostgreSQL major",
-      "matchFileNames": ["cnpg-vchord/service.json"],
+      "description": "Each cnpg-vchord and vchord-ext variant stays on its PostgreSQL major",
+      "matchFileNames": ["cnpg-vchord/service.json", "vchord-ext/service.json"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     },
     {
-      "description": "One branch per PostgreSQL major for cnpg-vchord base image releases, so each rebuilds the variants once",
-      "matchFileNames": ["cnpg-vchord/service.json"],
+      "description": "One branch per PostgreSQL major for cnpg-vchord and vchord-ext base image releases, so each rebuilds the variants once",
+      "matchFileNames": ["cnpg-vchord/service.json", "vchord-ext/service.json"],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "cnpg-vchord PostgreSQL {{{newMajor}}} base images",
-      "groupSlug": "cnpg-vchord-postgresql-{{{newMajor}}}"
+      "groupName": "cnpg-vchord and vchord-ext PostgreSQL {{{newMajor}}} base images",
+      "groupSlug": "cnpg-vchord-vchord-ext-postgresql-{{{newMajor}}}"
     }
   ],
 
@@ -103,8 +103,8 @@
     },
     {
       "customType": "regex",
-      "description": "Update the CloudNativePG base image of each cnpg-vchord variant, kept as PG_VERSION, FLAVOUR, OS and PG_DIGEST in this order",
-      "managerFilePatterns": ["/^cnpg-vchord/service\\.json$/"],
+      "description": "Update the CloudNativePG base image of each cnpg-vchord and vchord-ext variant, kept as PG_VERSION, FLAVOUR, OS and PG_DIGEST in this order",
+      "managerFilePatterns": ["/^(cnpg-vchord|vchord-ext)/service\\.json$/"],
       "matchStrings": [
         "\"PG_VERSION\":\\s*\"(?<pgVersion>[^\"]+)\",\\s*\"FLAVOUR\":\\s*\"(?<flavour>[^\"]+)\",\\s*\"OS\":\\s*\"(?<os>[^\"]+)\",\\s*\"PG_DIGEST\":\\s*\"(?<currentDigest>sha256:[0-9a-f]{64})\""
       ],

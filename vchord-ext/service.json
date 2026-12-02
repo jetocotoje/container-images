@@ -1,0 +1,9 @@
+{
+  "platforms": ["linux/amd64", "linux/arm64"],
+  "versionArgs": ["VCHORD_VERSION"],
+  "tagTemplates": ["{VCHORD_VERSION}-{PG_MAJOR}", "{PG_MAJOR}"],
+  "variants": {
+    "18": {"PG_MAJOR": "18", "PG_VERSION": "18.7", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:16127a86b16cfb45269aec7c1be34e4d29d347ef505745941aabb2767879b25a"},
+    "19": {"PG_MAJOR": "19", "PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:648b273a4ffe4ebeec4b3cfdce413abd097f119aa2e6b77561d255dcf4f11239"}
+  }
+}
