@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 SCRIPT = pathlib.Path(__file__).with_name("build_matrix.py")
@@ -118,6 +119,87 @@ class LoadServicesTest(unittest.TestCase):
         smoke = [svc["smoke"] for svc in builder.load_services(rebuild=True)]
 
         self.assertEqual(smoke, ["true"])
+
+
+class VariantMatrixTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(tmp.name)
+        for name, cfg in {
+            "plain": {"scheduledRebuild": True},
+            "pg": {
+                "scheduledRebuild": True,
+                "platforms": ["linux/amd64", "linux/arm64"],
+                "variants": {
+                    "18-bookworm": {"PG_MAJOR": "18", "OS": "bookworm"},
+                    "19-trixie": {"PG_MAJOR": "19", "OS": "trixie"},
+                },
+            },
+        }.items():
+            pathlib.Path(name).mkdir()
+            pathlib.Path(name, "service.json").write_text(json.dumps(cfg))
+        output = pathlib.Path(tmp.name, "github_output")
+        output.touch()
+        with mock.patch.dict(
+            os.environ, {"REBUILD": "true", "GITHUB_OUTPUT": str(output)}
+        ):
+            builder.main()
+        lines = output.read_text().splitlines()
+        self.build = json.loads(lines[0].removeprefix("matrix="))["include"]
+        self.merge = json.loads(lines[1].removeprefix("merge_matrix="))["include"]
+
+    def test_merge_matrix_has_one_entry_per_variant(self) -> None:
+        pg = [entry for entry in self.merge if entry["name"] == "pg"]
+
+        self.assertEqual(
+            [(e["variant"], e["key"], e["build_args"], e["platforms"]) for e in pg],
+            [
+                ("18-bookworm", "pg-18-bookworm", "PG_MAJOR=18\nOS=bookworm", "linux/amd64,linux/arm64"),
+                ("19-trixie", "pg-19-trixie", "PG_MAJOR=19\nOS=trixie", "linux/amd64,linux/arm64"),
+            ],
+        )
+
+    def test_build_matrix_has_one_entry_per_variant_and_platform(self) -> None:
+        pg = [entry for entry in self.build if entry["name"] == "pg"]
+
+        self.assertEqual(
+            [(e["key"], e["slug"], e["build_args"]) for e in pg],
+            [
+                ("pg-18-bookworm", "linux-amd64", "PG_MAJOR=18\nOS=bookworm"),
+                ("pg-18-bookworm", "linux-arm64", "PG_MAJOR=18\nOS=bookworm"),
+                ("pg-19-trixie", "linux-amd64", "PG_MAJOR=19\nOS=trixie"),
+                ("pg-19-trixie", "linux-arm64", "PG_MAJOR=19\nOS=trixie"),
+            ],
+        )
+
+    def test_service_without_variants_keeps_its_entries(self) -> None:
+        self.assertIn(
+            {
+                "name": "plain",
+                "dir": "plain",
+                "context": "plain",
+                "dockerfile": "plain/Dockerfile",
+                "platforms": "linux/amd64",
+                "smoke": "true",
+            },
+            self.merge,
+        )
+        self.assertIn(
+            {
+                "name": "plain",
+                "dir": "plain",
+                "context": "plain",
+                "dockerfile": "plain/Dockerfile",
+                "platform": "linux/amd64",
+                "slug": "linux-amd64",
+                "runner": builder.DEFAULT_RUNNER,
+                "smoke": "true",
+            },
+            self.build,
+        )
 
 
 class SelectServicesTest(unittest.TestCase):

@@ -21,6 +21,11 @@ whose ``service.json`` sets ``"scheduledRebuild": true``.
 Each entry's ``smoke`` says whether the build is smoke-tested before it is
 published: always in a rebuild, and on every event for services whose
 ``service.json`` sets ``"smokeEveryBuild": true``.
+
+A service whose ``service.json`` sets ``"variants": {"<variant>": {"<ARG>":
+"<value>"}}`` yields one merge entry per variant instead of one per service.
+Only variant entries carry ``variant``, ``key`` (``<service>-<variant>``, unique
+per published image) and ``build_args`` (``ARG=value`` lines).
 """
 
 from __future__ import annotations
@@ -122,18 +127,31 @@ def load_services(rebuild: bool = False) -> List[Dict[str, str]]:
             else "linux/amd64"
         )
 
-        services.append(
-            {
-                "name": name,
-                "dir": str(dir_path),
-                "context": context,
-                "dockerfile": dockerfile_path,
-                "platforms": platforms_value,
-                "smoke": "true"
-                if rebuild or cfg.get("smokeEveryBuild") is True
-                else "false",
-            }
-        )
+        svc = {
+            "name": name,
+            "dir": str(dir_path),
+            "context": context,
+            "dockerfile": dockerfile_path,
+            "platforms": platforms_value,
+            "smoke": "true"
+            if rebuild or cfg.get("smokeEveryBuild") is True
+            else "false",
+        }
+        variants = cfg.get("variants")
+        if not variants:
+            services.append(svc)
+            continue
+        for variant, build_args in variants.items():
+            services.append(
+                {
+                    **svc,
+                    "variant": variant,
+                    "key": f"{name}-{variant}",
+                    "build_args": "\n".join(
+                        f"{arg}={value}" for arg, value in build_args.items()
+                    ),
+                }
+            )
 
     return services
 
@@ -149,18 +167,20 @@ def expand_matrix_entries(
         for platform in (p.strip() for p in svc["platforms"].split(",")):
             if not platform:
                 continue
-            entries.append(
-                {
-                    "name": svc["name"],
-                    "dir": svc["dir"],
-                    "context": svc["context"],
-                    "dockerfile": svc["dockerfile"],
-                    "platform": platform,
-                    "slug": platform.replace("/", "-"),
-                    "runner": platform_runner(platform),
-                    "smoke": svc["smoke"],
-                }
-            )
+            entry = {
+                "name": svc["name"],
+                "dir": svc["dir"],
+                "context": svc["context"],
+                "dockerfile": svc["dockerfile"],
+                "platform": platform,
+                "slug": platform.replace("/", "-"),
+                "runner": platform_runner(platform),
+                "smoke": svc["smoke"],
+            }
+            for field in ("variant", "key", "build_args"):
+                if field in svc:
+                    entry[field] = svc[field]
+            entries.append(entry)
     return entries
 
 

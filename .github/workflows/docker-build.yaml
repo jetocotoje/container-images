@@ -54,11 +54,13 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      KEY: ${{ matrix.key || matrix.name }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Validate upstream version pins for ${{ matrix.name }}
+      - name: Validate upstream version pins for ${{ env.KEY }}
         run: python3 .github/scripts/validate_upstream_versions.py --service-dir "${{ matrix.dir }}" --dockerfile "${{ matrix.dockerfile }}"
 
       - name: Extract metadata (labels)
@@ -82,13 +84,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Compute image refs for ${{ matrix.name }}
+      - name: Compute image refs for ${{ env.KEY }}
         id: refs
         env:
           PR_FORK: ${{ github.event.pull_request.head.repo.fork }}
         run: |
           image="$(printf '%s/%s/%s' "${REGISTRY}" "${IMAGE_PREFIX}" "${{ matrix.name }}" | tr '[:upper:]' '[:lower:]')"
-          cache_ref="$(printf '%s/%s/buildcache' "${REGISTRY}" "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):${{ matrix.name }}-${{ matrix.slug }}"
+          cache_ref="$(printf '%s/%s/buildcache' "${REGISTRY}" "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):${KEY}-${{ matrix.slug }}"
           push_outputs="type=image,name=${image},push-by-digest=true,name-canonical=true,push=true"
           cache_to=""
           # Fork PRs run with a read-only GITHUB_TOKEN and cannot push the cache.
@@ -102,7 +104,7 @@ jobs:
             fi
             if [ "${{ matrix.smoke }}" = "true" ]; then
               # Only a smoke-tested build may reach the registry, its cache included.
-              smoke_image="smoke-${{ matrix.name }}:${{ matrix.slug }}"
+              smoke_image="smoke-${KEY}:${{ matrix.slug }}"
               echo "smoke_image=${smoke_image}"
               echo "build_outputs=type=docker,name=${smoke_image}"
               echo "push_outputs=${push_outputs}"
@@ -116,13 +118,14 @@ jobs:
             fi
           } >> "$GITHUB_OUTPUT"
 
-      - name: Build ${{ matrix.name }} (${{ matrix.platform }})
+      - name: Build ${{ env.KEY }} (${{ matrix.platform }})
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platform }}
+          build-args: ${{ matrix.build_args }}
           outputs: ${{ steps.refs.outputs.build_outputs }}
           no-cache: ${{ env.REBUILD == 'true' }}
           cache-from: ${{ steps.refs.outputs.cache_from }}
@@ -130,11 +133,11 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           sbom: ${{ steps.refs.outputs.build_sbom == 'true' }}
 
-      - name: Smoke-test ${{ matrix.name }} (${{ matrix.platform }})
+      - name: Smoke-test ${{ env.KEY }} (${{ matrix.platform }})
         if: ${{ matrix.smoke == 'true' }}
         run: python3 .github/scripts/smoke_test.py --service-dir "${{ matrix.dir }}" --image "${{ steps.refs.outputs.smoke_image }}"
 
-      - name: Push ${{ matrix.name }} (${{ matrix.platform }})
+      - name: Push ${{ env.KEY }} (${{ matrix.platform }})
         id: push
         if: ${{ matrix.smoke == 'true' && env.PUSH == 'true' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -142,6 +145,7 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platform }}
+          build-args: ${{ matrix.build_args }}
           outputs: ${{ steps.refs.outputs.push_outputs }}
           cache-to: ${{ steps.refs.outputs.push_cache_to }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -162,13 +166,13 @@ jobs:
             exit 1
           fi
           mkdir -p /tmp/digests
-          echo "${digest#sha256:}" > "/tmp/digests/${{ matrix.slug }}"
+          echo "${digest#sha256:}" > "/tmp/digests/${KEY}-${{ matrix.slug }}"
 
       - name: Upload digest
         if: ${{ env.PUSH == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: digests-${{ matrix.slug }}-${{ matrix.name }}
+          name: digests-${{ matrix.slug }}-${{ env.KEY }}
           path: /tmp/digests/*
           if-no-files-found: error
           retention-days: 1
@@ -183,15 +187,17 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      KEY: ${{ matrix.key || matrix.name }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Download digests for ${{ matrix.name }}
+      - name: Download digests for ${{ env.KEY }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: /tmp/digests
-          pattern: digests-*-${{ matrix.name }}
+          pattern: digests-*-${{ env.KEY }}
           merge-multiple: true
 
       - name: Set up Docker Buildx
@@ -204,14 +210,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Compute version-based tags for ${{ matrix.name }}
+      - name: Compute version-based tags for ${{ env.KEY }}
         id: tmpl
+        env:
+          BUILD_ARGS: ${{ matrix.build_args }}
         run: |
           raw_image="${REGISTRY}/${IMAGE_PREFIX}/${{ matrix.name }}"
           python3 .github/scripts/render_extra_tags.py \
             --service-dir "${{ matrix.dir }}" \
             --dockerfile "${{ matrix.dockerfile }}" \
-            --image "$(echo "$raw_image" | tr '[:upper:]' '[:lower:]')"
+            --image "$(echo "$raw_image" | tr '[:upper:]' '[:lower:]')" \
+            --build-args "${BUILD_ARGS}"
 
       - name: Extract metadata (tags)
         id: meta
@@ -219,12 +228,11 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.name }}
           tags: |
-            # Always sha tag
-            type=sha
-            # latest only on main (optional; adjust as you like)
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            # Variants share the image, so they publish only their template tags.
+            type=sha,enable=${{ !matrix.variant }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' && !matrix.variant }}
 
-      - name: Merge multi-platform manifest for ${{ matrix.name }}
+      - name: Merge multi-platform manifest for ${{ env.KEY }}
         env:
           META_TAGS: ${{ steps.meta.outputs.tags }}
           EXTRA_TAGS: ${{ steps.tmpl.outputs.extra_tags }}
@@ -236,10 +244,14 @@ jobs:
           while IFS= read -r tag; do
             [ -n "$tag" ] && tag_args+=( -t "$tag" )
           done <<< "$all_tags"
+          if [ "${#tag_args[@]}" -eq 0 ]; then
+            echo "No tags rendered for ${KEY}; not publishing it" >&2
+            exit 1
+          fi
           digest_args=()
           IFS=, read -ra platforms <<< "${PLATFORMS}"
           for platform in "${platforms[@]}"; do
-            digest_file="/tmp/digests/${platform//\//-}"
+            digest_file="/tmp/digests/${KEY}-${platform//\//-}"
             if [ ! -f "$digest_file" ]; then
               echo "No ${platform} digest for ${image}; not publishing it" >&2
               exit 1
