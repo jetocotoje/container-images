@@ -27,6 +27,12 @@ A service whose ``service.json`` sets ``"variants": {"<variant>": {"<ARG>":
 "<value>"}}`` publishes one image per variant. Only variant entries carry
 ``variant``, ``key`` (``<service>-<variant>``, unique per published image) and
 ``build_args`` (``ARG=value`` lines).
+
+A service whose ``service.json`` lists ``upgradeTests`` gets one
+``upgrade_matrix`` entry per test when it is selected and in every rebuild,
+whether or not it sets ``scheduledRebuild``. Each test names ``toVariant`` and
+either ``fromVariant`` or an external ``fromImage``. Its merge entries carry
+``upgrade_tested`` so that a failed test stops their publishing.
 """
 
 from __future__ import annotations
@@ -139,6 +145,8 @@ def load_services(rebuild: bool = False) -> List[Dict[str, str]]:
             if rebuild or cfg.get("smokeEveryBuild") is True
             else "false",
         }
+        if cfg.get("upgradeTests"):
+            svc["upgrade_tested"] = "true"
         variants = cfg.get("variants")
         if not variants:
             services.append(svc)
@@ -218,6 +226,67 @@ def variant_tag_errors(services: Sequence[Dict[str, str]]) -> List[str]:
     return errors
 
 
+def local_image(svc: Dict[str, str]) -> str:
+    cfg = json.loads(pathlib.Path(svc["dir"], "service.json").read_text())
+    values = renderer.template_values(
+        pathlib.Path(svc["dockerfile"]),
+        cfg.get("versionArgs", []),
+        svc["build_args"],
+    )
+    tag = renderer.fill_template(cfg["tagTemplates"][0], values)
+    return f"localhost/{svc['name']}:{tag}"
+
+
+def upgrade_test_entries(
+    services: Sequence[Dict[str, str]],
+    selected_names: Set[str],
+    rebuild: bool,
+) -> List[Dict[str, str]]:
+    """Raises ValueError for a test that names a variant the service lacks."""
+    variants = {
+        (svc["name"], svc["variant"]): svc for svc in services if "variant" in svc
+    }
+    entries: List[Dict[str, str]] = []
+    for cfg_path in sorted(pathlib.Path(".").glob("*/service.json")):
+        name = cfg_path.parent.name
+        tests = json.loads(cfg_path.read_text()).get("upgradeTests", [])
+        if not (rebuild or name in selected_names):
+            continue
+        for test in tests:
+            def variant(field: str) -> Dict[str, str]:
+                svc = variants.get((name, test[field]))
+                if svc is None:
+                    raise ValueError(
+                        f"{cfg_path}: upgradeTests {field} {test[field]!r} "
+                        "is not a variant of this service"
+                    )
+                return svc
+
+            to = variant("toVariant")
+            entry = {
+                "name": name,
+                "dir": to["dir"],
+                "context": to["context"],
+                "dockerfile": to["dockerfile"],
+                "to_image": local_image(to),
+                "to_key": to["key"],
+                "to_build_args": to["build_args"],
+            }
+            if "fromImage" in test:
+                ref = test["fromImage"]
+                entry["from_pull"] = ref
+                entry["from_image"] = "localhost/" + ref.split("@", 1)[0].rsplit("/", 1)[-1]
+                entry["title"] = f"{ref.split('@', 1)[0]} to {test['toVariant']}"
+            else:
+                source = variant("fromVariant")
+                entry["from_image"] = local_image(source)
+                entry["from_key"] = source["key"]
+                entry["from_build_args"] = source["build_args"]
+                entry["title"] = f"{test['fromVariant']} to {test['toVariant']}"
+            entries.append(entry)
+    return entries
+
+
 def select_services(
     services: Sequence[Dict[str, str]],
     changed_dirs: Iterable[str],
@@ -242,12 +311,16 @@ def write_output(
     matrix: Dict[str, List[Dict[str, str]]],
     merge_matrix: Dict[str, List[Dict[str, str]]],
     has_work: bool,
+    upgrade_matrix: Dict[str, List[Dict[str, str]]],
 ) -> None:
     output_path = os.environ["GITHUB_OUTPUT"]
     with open(output_path, "a", encoding="utf-8") as fh:
         fh.write(f"matrix={json.dumps(matrix)}\n")
         fh.write(f"merge_matrix={json.dumps(merge_matrix)}\n")
         fh.write(f"has_work={'true' if has_work else 'false'}\n")
+        fh.write(f"upgrade_matrix={json.dumps(upgrade_matrix)}\n")
+        has_upgrade_tests = bool(upgrade_matrix["include"])
+        fh.write(f"has_upgrade_tests={'true' if has_upgrade_tests else 'false'}\n")
 
 
 def dump(label: str, data: object) -> None:
@@ -265,21 +338,20 @@ def main() -> int:
     )
 
     log("### Discovering services (*/service.json)")
-    services = load_services(rebuild=rebuild)
+    all_services = load_services()
+    services = load_services(rebuild=True) if rebuild else all_services
     dump("Services with scheduledRebuild" if rebuild else "All services", services)
-
-    if not services:
-        log("No services detected; emitting empty matrix.")
-        write_output({"include": []}, {"include": []}, False)
-        return 0
 
     if rebuild:
         log("Rebuild requested; selecting every service with scheduledRebuild.")
         selected = services
-    else:
+    elif services:
         log("### Determining changed directories")
         changed_dirs = changed_top_level_dirs(base)
         selected = select_services(services, changed_dirs)
+    else:
+        log("No services detected; emitting empty matrix.")
+        selected = []
     has_work = bool(selected)
 
     errors = variant_tag_errors(selected)
@@ -290,9 +362,15 @@ def main() -> int:
 
     build_matrix = {"include": expand_matrix_entries(selected)}
     merge_matrix = {"include": selected}
+    upgrade_matrix = {
+        "include": upgrade_test_entries(
+            all_services, {svc["name"] for svc in selected}, rebuild
+        )
+    }
     dump("Final build matrix payload", build_matrix)
     dump("Final merge matrix payload", merge_matrix)
-    write_output(build_matrix, merge_matrix, has_work)
+    dump("Final upgrade test matrix payload", upgrade_matrix)
+    write_output(build_matrix, merge_matrix, has_work, upgrade_matrix)
     return 0
 
 

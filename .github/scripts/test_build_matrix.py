@@ -280,6 +280,99 @@ class VariantTagErrorsTest(unittest.TestCase):
         self.assertEqual(output.read_text(), "")
 
 
+class UpgradeTestEntriesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(tmp.name)
+        pathlib.Path("pg").mkdir()
+        pathlib.Path("pg", "Dockerfile").write_text("ARG VCHORD_VERSION=1.5.0\n")
+        self.cfg = {
+            "versionArgs": ["VCHORD_VERSION"],
+            "tagTemplates": ["{PG_VERSION}-{VCHORD_VERSION}", "{PG_VERSION}"],
+            "variants": {
+                "18": {"PG_VERSION": "18.7"},
+                "19": {"PG_VERSION": "19.0"},
+            },
+            "upgradeTests": [
+                {"fromImage": "ghcr.io/old/pg:18.6-1.1.1@sha256:abc", "toVariant": "18"},
+                {"fromVariant": "18", "toVariant": "19"},
+            ],
+        }
+        self.write()
+
+    def write(self) -> None:
+        pathlib.Path("pg", "service.json").write_text(json.dumps(self.cfg))
+
+    def entries(self, selected: set[str], rebuild: bool = False) -> list[dict[str, str]]:
+        return builder.upgrade_test_entries(builder.load_services(), selected, rebuild)
+
+    def test_builds_variants_and_pulls_external_images_under_local_names(self) -> None:
+        self.assertEqual(
+            self.entries({"pg"}),
+            [
+                {
+                    "name": "pg",
+                    "dir": "pg",
+                    "context": "pg",
+                    "dockerfile": "pg/Dockerfile",
+                    "to_image": "localhost/pg:18.7-1.5.0",
+                    "to_key": "pg-18",
+                    "to_build_args": "PG_VERSION=18.7",
+                    "from_pull": "ghcr.io/old/pg:18.6-1.1.1@sha256:abc",
+                    "from_image": "localhost/pg:18.6-1.1.1",
+                    "title": "ghcr.io/old/pg:18.6-1.1.1 to 18",
+                },
+                {
+                    "name": "pg",
+                    "dir": "pg",
+                    "context": "pg",
+                    "dockerfile": "pg/Dockerfile",
+                    "to_image": "localhost/pg:19.0-1.5.0",
+                    "to_key": "pg-19",
+                    "to_build_args": "PG_VERSION=19.0",
+                    "from_image": "localhost/pg:18.7-1.5.0",
+                    "from_key": "pg-18",
+                    "from_build_args": "PG_VERSION=18.7",
+                    "title": "18 to 19",
+                },
+            ],
+        )
+
+    def test_skips_unselected_services_outside_a_rebuild(self) -> None:
+        self.assertEqual(self.entries(set()), [])
+
+    def test_runs_in_a_rebuild_without_scheduled_rebuild(self) -> None:
+        self.assertEqual(len(self.entries(set(), rebuild=True)), 2)
+
+    def test_rejects_an_unknown_variant(self) -> None:
+        self.cfg["upgradeTests"] = [{"fromVariant": "17", "toVariant": "18"}]
+        self.write()
+
+        with self.assertRaisesRegex(ValueError, "fromVariant '17' is not a variant"):
+            self.entries({"pg"})
+
+    def test_marks_merge_entries_of_tested_services(self) -> None:
+        self.assertEqual(
+            {svc["upgrade_tested"] for svc in builder.load_services()}, {"true"}
+        )
+
+    def test_rebuild_emits_tests_for_a_service_it_does_not_rebuild(self) -> None:
+        output = pathlib.Path("github_output")
+        output.touch()
+        with mock.patch.dict(
+            os.environ, {"REBUILD": "true", "GITHUB_OUTPUT": str(output)}
+        ):
+            self.assertEqual(builder.main(), 0)
+        lines = dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+        self.assertEqual(json.loads(lines["matrix"]), {"include": []})
+        self.assertEqual(len(json.loads(lines["upgrade_matrix"])["include"]), 2)
+        self.assertEqual(lines["has_upgrade_tests"], "true")
+
+
 class SelectServicesTest(unittest.TestCase):
     def test_selects_services_whose_dir_changed(self) -> None:
         selected = builder.select_services([service("linux/amd64")], ["librespeed", ".github"])
@@ -345,13 +438,14 @@ class WriteOutputTest(unittest.TestCase):
                     {"include": [{"name": "librespeed", "platform": "linux/arm64"}]},
                     {"include": [{"name": "librespeed"}]},
                     True,
+                    {"include": []},
                 )
                 fh.seek(0)
                 lines = fh.read().splitlines()
             finally:
                 del os.environ["GITHUB_OUTPUT"]
 
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(len(lines), 5)
         self.assertEqual(
             json.loads(lines[0].removeprefix("matrix=")),
             {"include": [{"name": "librespeed", "platform": "linux/arm64"}]},
@@ -361,6 +455,8 @@ class WriteOutputTest(unittest.TestCase):
             {"include": [{"name": "librespeed"}]},
         )
         self.assertEqual(lines[2], "has_work=true")
+        self.assertEqual(lines[3], 'upgrade_matrix={"include": []}')
+        self.assertEqual(lines[4], "has_upgrade_tests=false")
 
 
 if __name__ == "__main__":

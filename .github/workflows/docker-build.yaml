@@ -33,6 +33,8 @@ jobs:
       matrix: ${{ steps.build-matrix.outputs.matrix }}
       merge-matrix: ${{ steps.build-matrix.outputs.merge_matrix }}
       has-work: ${{ steps.build-matrix.outputs.has_work }}
+      upgrade-matrix: ${{ steps.build-matrix.outputs.upgrade_matrix }}
+      has-upgrade-tests: ${{ steps.build-matrix.outputs.has_upgrade_tests }}
       push: ${{ env.PUSH }}
     steps:
       - name: Checkout
@@ -180,8 +182,81 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  merge:
+  upgrade-test:
+    name: upgrade-test (${{ matrix.title }})
     needs: [generate-matrix, build]
+    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && needs.generate-matrix.outputs.has-upgrade-tests == 'true' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.generate-matrix.outputs.upgrade-matrix) }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Compute cache refs
+        id: refs
+        env:
+          FROM_KEY: ${{ matrix.from_key }}
+          TO_KEY: ${{ matrix.to_key }}
+        run: |
+          cache_repo="$(printf '%s/%s/buildcache' "${REGISTRY}" "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          if [ "${REBUILD}" != "true" ]; then
+            if [ -n "${FROM_KEY}" ]; then
+              echo "from_cache=type=registry,ref=${cache_repo}:${FROM_KEY}-linux-amd64" >> "$GITHUB_OUTPUT"
+            fi
+            echo "to_cache=type=registry,ref=${cache_repo}:${TO_KEY}-linux-amd64" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pull ${{ matrix.from_pull }}
+        if: ${{ matrix.from_pull }}
+        env:
+          FROM_PULL: ${{ matrix.from_pull }}
+          FROM_IMAGE: ${{ matrix.from_image }}
+        run: |
+          docker pull --platform linux/amd64 "${FROM_PULL}"
+          docker tag "${FROM_PULL}" "${FROM_IMAGE}"
+
+      - name: Build ${{ matrix.from_key }} (linux/amd64)
+        if: ${{ matrix.from_key }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          build-args: ${{ matrix.from_build_args }}
+          load: true
+          tags: ${{ matrix.from_image }}
+          no-cache: ${{ env.REBUILD == 'true' }}
+          cache-from: ${{ steps.refs.outputs.from_cache }}
+
+      - name: Build ${{ matrix.to_key }} (linux/amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          build-args: ${{ matrix.to_build_args }}
+          load: true
+          tags: ${{ matrix.to_image }}
+          no-cache: ${{ env.REBUILD == 'true' }}
+          cache-from: ${{ steps.refs.outputs.to_cache }}
+
+      - name: Test the upgrade
+        env:
+          DIR: ${{ matrix.dir }}
+          FROM_IMAGE: ${{ matrix.from_image }}
+          TO_IMAGE: ${{ matrix.to_image }}
+        run: bash "${DIR}/test-upgrade.sh" "${FROM_IMAGE}" "${TO_IMAGE}"
+
+  merge:
+    needs: [generate-matrix, build, upgrade-test]
     runs-on: ubuntu-latest
     if: ${{ !cancelled() && needs.generate-matrix.outputs.has-work == 'true' && needs.generate-matrix.outputs.push == 'true' }}
     strategy:
@@ -193,6 +268,14 @@ jobs:
     env:
       KEY: ${{ matrix.key || matrix.name }}
     steps:
+      - name: Require passed upgrade tests for ${{ env.KEY }}
+        if: ${{ matrix.upgrade_tested == 'true' && needs.upgrade-test.result != 'success' }}
+        env:
+          RESULT: ${{ needs.upgrade-test.result }}
+        run: |
+          echo "Upgrade tests ended with '${RESULT}'; not publishing ${KEY}" >&2
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
