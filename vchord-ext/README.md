@@ -29,7 +29,7 @@ and `trixie`: the library needs only glibc 2.34, and both ship a newer glibc.
 - An operand image with the same PostgreSQL major as the tag.
 - Kubernetes 1.35 or later. On 1.33 and 1.34, enable the `ImageVolume` feature gate.
 - A container runtime with image volume support: containerd 2.1 or later, or CRI-O 1.31 or later.
-- pgvector, which vchord depends on. CloudNativePG's `standard` and `system` images ship it. With a `minimal` image,
+- pgvector, which vchord depends on. CloudNativePG's `standard` images ship it. With a `minimal` image,
   add CloudNativePG's [pgvector extension image](https://github.com/cloudnative-pg/postgres-extensions-containers)
   before vchord.
 
