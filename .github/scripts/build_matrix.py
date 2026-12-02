@@ -13,7 +13,8 @@ natively), and ``merge_matrix`` has one entry per published image for the job
 that stitches the per-platform digests into a multi-platform manifest.
 
 Otherwise only services whose directory changed are selected; a diff that
-touches no service directory selects none.
+touches no service directory selects none. A README at the top level or
+directly in a service directory counts as no change.
 
 With ``REBUILD=true`` the selection ignores changes and takes every service
 whose ``service.json`` sets ``"scheduledRebuild": true``.
@@ -40,8 +41,6 @@ from typing import Dict, Iterable, List, Sequence, Set, Tuple
 import render_extra_tags as renderer
 
 ZERO_SHA = "0" * 40
-# README-only updates, at the top level or of a service, should not trigger
-# builds.
 IGNORED_READMES = {"README", "README.md"}
 # Platforms need a runner that executes them natively; anything unlisted
 # fails fast on the default runner instead of silently falling back to QEMU.
@@ -75,7 +74,8 @@ def load_dirs_from_stdout(stdout: str) -> List[str]:
         if not line:
             continue
         parts = line.split("/")
-        if len(parts) <= 2 and parts[-1] in IGNORED_READMES:
+        top_level_or_service_file = len(parts) <= 2
+        if top_level_or_service_file and parts[-1] in IGNORED_READMES:
             continue
         dirs.add(parts[0])
     return sorted(dirs)
