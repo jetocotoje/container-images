@@ -22,4 +22,3 @@ jobs:
         with:
           package: container-images/buildcache
           delete-untagged: true
-          dry-run: true
