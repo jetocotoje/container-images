@@ -1,0 +1,75 @@
+# cnpg-vchord
+
+CloudNativePG PostgreSQL operand images with the [vchord](https://github.com/pgsty/vchord) vector search extension.
+Each image is a CloudNativePG `ghcr.io/cloudnative-pg/postgresql` image with the latest vchord release installed from
+its checksum-verified `.deb`. Every build starts a server with vchord preloaded, builds a `vchordrq` index and checks
+that a query uses it.
+
+## Image
+
+`ghcr.io/jetocotoje/cnpg-vchord` for PostgreSQL 18 and 19, on Debian `bookworm` and `trixie`, in two CloudNativePG
+flavours:
+
+- `system`: includes Barman Cloud for CloudNativePG's in-tree backups.
+- `standard`: no Barman Cloud, for clusters that back up through the Barman Cloud plugin.
+
+Tags, for example for PostgreSQL 18.7 with vchord 1.5.0 on `system` and `bookworm`:
+
+| Tag                          | Points to a new build when                                     |
+|------------------------------|----------------------------------------------------------------|
+| `18.7-1.5.0-system-bookworm` | CloudNativePG refreshes the PostgreSQL 18.7 base image         |
+| `18.7-system-bookworm`       | the above, or vchord releases a new version                    |
+| `18-system-bookworm`         | the above, or PostgreSQL releases a new 18 minor               |
+
+There is no `latest` or bare `18` tag. Both `linux/amd64` and `linux/arm64` are published under each tag.
+
+## CloudNativePG usage
+
+Preload vchord and create the extension in the application database:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: db
+spec:
+  instances: 3
+  imageName: ghcr.io/jetocotoje/cnpg-vchord:18.7-1.5.0-system-bookworm
+  postgresql:
+    shared_preload_libraries:
+      - vchord
+  bootstrap:
+    initdb:
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vchord CASCADE;
+  storage:
+    size: 10Gi
+```
+
+`CASCADE` also creates the `vector` extension (pgvector), which the CloudNativePG base image ships.
+
+## Switching from TensorChord's images
+
+TensorChord's `ghcr.io/tensorchord/cloudnative-vectorchord` images are the `system` flavour on `bookworm`, so switch
+to the matching `-system-bookworm` tag. These images start at PostgreSQL 18. Clusters on an older major upgrade to 18
+on TensorChord's images first.
+
+1. Set `imageName` to a tag with the same PostgreSQL major and an equal or newer minor, for example
+   `ghcr.io/jetocotoje/cnpg-vchord:18.7-1.5.0-system-bookworm`. CloudNativePG restarts the instances on the new image.
+2. In each database that uses vchord, run `ALTER EXTENSION vchord UPDATE;`. The image ships upgrade scripts from
+   every earlier vchord release.
+3. Read the [vchord release notes](https://github.com/pgsty/vchord/releases) between your old and new versions for
+   indexes that need a `REINDEX`.
+
+## License and source
+
+vchord is licensed under AGPL-3.0. Its source code for the version in an image's tag is the matching release tag of
+[pgsty/vchord](https://github.com/pgsty/vchord), for example
+[`1.5.0`](https://github.com/pgsty/vchord/tree/1.5.0). The CloudNativePG base images come from
+[cloudnative-pg/postgres-containers](https://github.com/cloudnative-pg/postgres-containers).
+
+## Maintenance
+
+Each variant in `service.json` pins its base image as `PG_VERSION`, `FLAVOUR`, `OS` and `PG_DIGEST`, kept in that
+order on one line so Renovate's regex manager finds it. Renovate bumps each pin within its PostgreSQL major, flavour and
+OS, and bumps `VCHORD_VERSION` in the `Dockerfile`.
