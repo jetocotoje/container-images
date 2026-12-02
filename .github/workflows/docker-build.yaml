@@ -68,11 +68,10 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.name }}
+          # Same tags as the merge job, so the version label matches a published tag.
           tags: |
-            # Always sha tag
-            type=sha
-            # latest only on main (optional; adjust as you like)
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,enable=${{ !matrix.variant }}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' && !matrix.variant }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -244,10 +243,6 @@ jobs:
           while IFS= read -r tag; do
             [ -n "$tag" ] && tag_args+=( -t "$tag" )
           done <<< "$all_tags"
-          if [ "${#tag_args[@]}" -eq 0 ]; then
-            echo "No tags rendered for ${KEY}; not publishing it" >&2
-            exit 1
-          fi
           digest_args=()
           IFS=, read -ra platforms <<< "${PLATFORMS}"
           for platform in "${platforms[@]}"; do

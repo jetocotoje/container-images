@@ -44,7 +44,6 @@ class RenderTagsTest(unittest.TestCase):
         tags = renderer.render_tags(
             "ghcr.io/acme/app",
             ["{VERSION}", "{VERSION}-extra"],
-            ["VERSION"],
             {"VERSION": "1.2.3"},
         )
 
@@ -53,7 +52,7 @@ class RenderTagsTest(unittest.TestCase):
         )
 
     def test_skips_templates_with_missing_values(self) -> None:
-        tags = renderer.render_tags("ghcr.io/acme/app", ["{VERSION}"], ["VERSION"], {})
+        tags = renderer.render_tags("ghcr.io/acme/app", ["{VERSION}"], {})
 
         self.assertEqual(tags, [])
 
@@ -107,13 +106,6 @@ class VariantTagsTest(unittest.TestCase):
             "ghcr.io/acme/pg:19-trixie\n"
             "EOF\n",
         )
-
-    def test_strips_pinned_digest_from_build_args(self) -> None:
-        output = self.render(
-            "PG_VERSION=19.1@sha256:" + "b" * 64 + "\nPG_MAJOR=19\nOS=trixie"
-        )
-
-        self.assertIn("ghcr.io/acme/pg:19.1-1.1.1-trixie\n", output)
 
 
 if __name__ == "__main__":

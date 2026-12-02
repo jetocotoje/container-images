@@ -9,8 +9,8 @@ adds better logging, and handles edge-cases like zero SHAs.
 
 Two matrices are emitted: ``matrix`` expands each selected service into one
 entry per target platform (each pinned to a runner that executes that platform
-natively), and ``merge_matrix`` has one entry per service for the job that
-stitches the per-platform digests into a multi-platform manifest.
+natively), and ``merge_matrix`` has one entry per published image for the job
+that stitches the per-platform digests into a multi-platform manifest.
 
 Otherwise only services whose directory changed are selected; a diff that
 touches no service directory selects none.
@@ -23,8 +23,7 @@ published: always in a rebuild, and on every event for services whose
 ``service.json`` sets ``"smokeEveryBuild": true``.
 
 A service whose ``service.json`` sets ``"variants": {"<variant>": {"<ARG>":
-"<value>"}}`` yields one merge entry per variant instead of one per service.
-Only variant entries carry ``variant``, ``key`` (``<service>-<variant>``, unique
+"<value>"}}`` publishes one image per variant. Only variant entries carry ``variant``, ``key`` (``<service>-<variant>``, unique
 per published image) and ``build_args`` (``ARG=value`` lines).
 """
 

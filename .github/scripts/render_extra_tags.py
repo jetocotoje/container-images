@@ -55,23 +55,18 @@ def parse_build_args(lines: str) -> Dict[str, str]:
     for line in lines.splitlines():
         if not line.strip():
             continue
-        arg_name, _, raw_value = line.partition("=")
-        arg_name = arg_name.strip()
-        values[arg_name] = DIGEST_SUFFIX.sub("", raw_value.strip())
-        print(f"Build arg {arg_name}={values[arg_name]}")
+        arg_name, _, value = line.partition("=")
+        values[arg_name.strip()] = value.strip()
+        print(f"Build arg {line.strip()}")
     return values
 
 
-def render_tags(
-    image: str, templates: List[str], args: List[str], values: Dict[str, str]
-) -> List[str]:
+def render_tags(image: str, templates: List[str], values: Dict[str, str]) -> List[str]:
     rendered: List[str] = []
     for template in templates:
         tag_value = template
-        for arg in args:
-            placeholder = f"{{{arg}}}"
-            if placeholder in tag_value and arg in values:
-                tag_value = tag_value.replace(placeholder, values[arg])
+        for arg, value in values.items():
+            tag_value = tag_value.replace(f"{{{arg}}}", value)
 
         if re.search(r"{[^{}]+}", tag_value):
             print(f"Skipping template '{template}' -> '{tag_value}' (missing values)")
@@ -129,10 +124,8 @@ def main(argv: List[str] | None = None) -> int:
 
     dockerfile = pathlib.Path(args.dockerfile)
     values = parse_args(dockerfile, version_args)
-    build_args = parse_build_args(args.build_args)
-    values.update(build_args)
-    template_args = list(dict.fromkeys([*version_args, *build_args]))
-    extra_tags = render_tags(args.image, templates, template_args, values)
+    values.update(parse_build_args(args.build_args))
+    extra_tags = render_tags(args.image, templates, values)
 
     if not extra_tags:
         print("No valid extra tags rendered.")
