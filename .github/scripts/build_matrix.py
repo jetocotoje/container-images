@@ -28,14 +28,20 @@ A service whose ``service.json`` sets ``"variants": {"<variant>": {"<ARG>":
 ``variant``, ``key`` (``<service>-<variant>``, unique per published image) and
 ``build_args`` (``ARG=value`` lines).
 
+Build and upgrade test entries name their registry build cache, under the
+``CACHE_REPO`` repository, so that both jobs share one cache per image and
+platform.
+
 A service whose ``service.json`` lists ``upgradeTests`` gets one
 ``upgrade_matrix`` entry per test when it is selected and in every rebuild,
-whether or not it sets ``scheduledRebuild``. Each test names ``toVariant`` and
+whether or not it sets ``scheduledRebuild``. Tests run on linux/amd64. Each
+test names ``toVariant`` and
 either ``fromVariant`` or an external ``fromImage``. The workflow runs
 ``<service>/test-upgrade.sh FROM_IMAGE TO_IMAGE`` with both images loaded
 under ``localhost/`` names and with ``to_values``, the target variant's build
-args and ``versionArgs``, in its environment. The service's merge entries carry
-``upgrade_tested`` so that a failed test stops their publishing.
+args and ``versionArgs``, in its environment. Merge entries of a service with
+emitted tests carry ``upgrade_tested`` so that a failed test stops their
+publishing.
 """
 
 from __future__ import annotations
@@ -57,6 +63,7 @@ PLATFORM_RUNNERS = {
     "linux/arm64": "ubuntu-24.04-arm",
 }
 DEFAULT_RUNNER = "ubuntu-latest"
+UPGRADE_TEST_PLATFORM = "linux/amd64"
 
 
 def log(msg: str) -> None:
@@ -148,8 +155,6 @@ def load_services(rebuild: bool = False) -> List[Dict[str, str]]:
             if rebuild or cfg.get("smokeEveryBuild") is True
             else "false",
         }
-        if cfg.get("upgradeTests"):
-            svc["upgrade_tested"] = "true"
         variants = cfg.get("variants")
         if not variants:
             services.append(svc)
@@ -172,8 +177,13 @@ def platform_runner(platform: str) -> str:
     return PLATFORM_RUNNERS.get(platform, DEFAULT_RUNNER)
 
 
+def cache_ref(cache_repo: str, key: str, platform: str) -> str:
+    return f"{cache_repo}:{key}-{platform.replace('/', '-')}"
+
+
 def expand_matrix_entries(
     services: Sequence[Dict[str, str]],
+    cache_repo: str,
 ) -> List[Dict[str, str]]:
     entries: List[Dict[str, str]] = []
     for svc in services:
@@ -188,6 +198,7 @@ def expand_matrix_entries(
                 "platform": platform,
                 "slug": platform.replace("/", "-"),
                 "runner": platform_runner(platform),
+                "cache_ref": cache_ref(cache_repo, svc.get("key", svc["name"]), platform),
                 "smoke": svc["smoke"],
             }
             for field in ("variant", "key", "build_args"):
@@ -241,6 +252,7 @@ def upgrade_test_entries(
     services: Sequence[Dict[str, str]],
     selected_names: Set[str],
     rebuild: bool,
+    cache_repo: str,
 ) -> List[Dict[str, str]]:
     """Raises ValueError for a test that names a variant the service lacks."""
     variants = {
@@ -269,8 +281,11 @@ def upgrade_test_entries(
                 "dir": to["dir"],
                 "context": to["context"],
                 "dockerfile": to["dockerfile"],
+                "platform": UPGRADE_TEST_PLATFORM,
+                "runner": platform_runner(UPGRADE_TEST_PLATFORM),
                 "to_image": local_image(name, cfg, to_values),
                 "to_key": to["key"],
+                "to_cache_ref": cache_ref(cache_repo, to["key"], UPGRADE_TEST_PLATFORM),
                 "to_build_args": to["build_args"],
                 "to_values": "\n".join(f"{k}={v}" for k, v in sorted(to_values.items())),
             }
@@ -283,6 +298,9 @@ def upgrade_test_entries(
                 source = variant("fromVariant")
                 entry["from_image"] = local_image(name, cfg, variant_values(source, cfg))
                 entry["from_key"] = source["key"]
+                entry["from_cache_ref"] = cache_ref(
+                    cache_repo, source["key"], UPGRADE_TEST_PLATFORM
+                )
                 entry["from_build_args"] = source["build_args"]
                 entry["title"] = f"{test['fromVariant']} to {test['toVariant']}"
             entries.append(entry)
@@ -333,6 +351,7 @@ def dump(label: str, data: object) -> None:
 def main() -> int:
     event_name = os.environ.get("EVENT_NAME", "")
     rebuild = os.environ.get("REBUILD") == "true"
+    cache_repo = os.environ["CACHE_REPO"].lower()
     base = (
         os.environ.get("PR_BASE_SHA")
         if event_name == "pull_request"
@@ -362,13 +381,18 @@ def main() -> int:
             print(f"Variant tag error: {error}", file=sys.stderr)
         return 1
 
-    build_matrix = {"include": expand_matrix_entries(selected)}
-    merge_matrix = {"include": selected}
-    upgrade_matrix = {
-        "include": upgrade_test_entries(
-            all_services, {svc["name"] for svc in selected}, rebuild
-        )
+    upgrade_entries = upgrade_test_entries(
+        all_services, {svc["name"] for svc in selected}, rebuild, cache_repo
+    )
+    tested = {entry["name"] for entry in upgrade_entries}
+    build_matrix = {"include": expand_matrix_entries(selected, cache_repo)}
+    merge_matrix = {
+        "include": [
+            {**svc, "upgrade_tested": "true"} if svc["name"] in tested else svc
+            for svc in selected
+        ]
     }
+    upgrade_matrix = {"include": upgrade_entries}
     dump("Final build matrix payload", build_matrix)
     dump("Final merge matrix payload", merge_matrix)
     dump("Final upgrade test matrix payload", upgrade_matrix)

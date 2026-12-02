@@ -31,6 +31,9 @@ def service(platforms: str) -> dict[str, str]:
     }
 
 
+CACHE = "ghcr.io/o/r/buildcache"
+
+
 class PlatformRunnerTest(unittest.TestCase):
     def test_arm64_maps_to_native_arm_runner(self) -> None:
         self.assertEqual(builder.platform_runner("linux/arm64"), "ubuntu-24.04-arm")
@@ -42,7 +45,9 @@ class PlatformRunnerTest(unittest.TestCase):
 
 class ExpandMatrixEntriesTest(unittest.TestCase):
     def test_expands_each_service_into_one_entry_per_platform(self) -> None:
-        entries = builder.expand_matrix_entries([service("linux/amd64,linux/arm64")])
+        entries = builder.expand_matrix_entries(
+            [service("linux/amd64,linux/arm64")], CACHE
+        )
 
         self.assertEqual(len(entries), 2)
         by_platform = {entry["platform"]: entry for entry in entries}
@@ -56,6 +61,9 @@ class ExpandMatrixEntriesTest(unittest.TestCase):
             self.assertEqual(entry["context"], "librespeed")
             self.assertEqual(entry["dockerfile"], "librespeed/Dockerfile")
             self.assertEqual(entry["slug"], platform.replace("/", "-"))
+            self.assertEqual(
+                entry["cache_ref"], f"{CACHE}:librespeed-{platform.replace('/', '-')}"
+            )
             self.assertEqual(entry["smoke"], "false")
         self.assertEqual(by_platform["linux/arm64"]["runner"], "ubuntu-24.04-arm")
         self.assertEqual(
@@ -63,9 +71,9 @@ class ExpandMatrixEntriesTest(unittest.TestCase):
         )
 
     def test_skips_blank_platform_entries(self) -> None:
-        self.assertEqual(builder.expand_matrix_entries([service("")]), [])
+        self.assertEqual(builder.expand_matrix_entries([service("")], CACHE), [])
         self.assertEqual(
-            builder.expand_matrix_entries([service("linux/amd64,")]),
+            builder.expand_matrix_entries([service("linux/amd64,")], CACHE),
             [
                 {
                     "name": "librespeed",
@@ -75,6 +83,7 @@ class ExpandMatrixEntriesTest(unittest.TestCase):
                     "platform": "linux/amd64",
                     "slug": "linux-amd64",
                     "runner": builder.DEFAULT_RUNNER,
+                    "cache_ref": f"{CACHE}:librespeed-linux-amd64",
                     "smoke": "false",
                 }
             ],
@@ -144,7 +153,8 @@ class VariantMatrixTest(unittest.TestCase):
         output = pathlib.Path(tmp.name, "github_output")
         output.touch()
         with mock.patch.dict(
-            os.environ, {"REBUILD": "true", "GITHUB_OUTPUT": str(output)}
+            os.environ,
+            {"REBUILD": "true", "GITHUB_OUTPUT": str(output), "CACHE_REPO": CACHE},
         ):
             builder.main()
         lines = output.read_text().splitlines()
@@ -196,6 +206,7 @@ class VariantMatrixTest(unittest.TestCase):
                 "platform": "linux/amd64",
                 "slug": "linux-amd64",
                 "runner": builder.DEFAULT_RUNNER,
+                "cache_ref": f"{CACHE}:plain-linux-amd64",
                 "smoke": "true",
             },
             self.build,
@@ -274,7 +285,8 @@ class VariantTagErrorsTest(unittest.TestCase):
         output = pathlib.Path("github_output")
         output.touch()
         with mock.patch.dict(
-            os.environ, {"REBUILD": "true", "GITHUB_OUTPUT": str(output)}
+            os.environ,
+            {"REBUILD": "true", "GITHUB_OUTPUT": str(output), "CACHE_REPO": CACHE},
         ):
             self.assertEqual(builder.main(), 1)
         self.assertEqual(output.read_text(), "")
@@ -307,7 +319,9 @@ class UpgradeTestEntriesTest(unittest.TestCase):
         pathlib.Path("pg", "service.json").write_text(json.dumps(self.cfg))
 
     def entries(self, selected: set[str], rebuild: bool = False) -> list[dict[str, str]]:
-        return builder.upgrade_test_entries(builder.load_services(), selected, rebuild)
+        return builder.upgrade_test_entries(
+            builder.load_services(), selected, rebuild, CACHE
+        )
 
     def test_builds_variants_and_pulls_external_images_under_local_names(self) -> None:
         self.assertEqual(
@@ -318,8 +332,11 @@ class UpgradeTestEntriesTest(unittest.TestCase):
                     "dir": "pg",
                     "context": "pg",
                     "dockerfile": "pg/Dockerfile",
+                    "platform": "linux/amd64",
+                    "runner": builder.DEFAULT_RUNNER,
                     "to_image": "localhost/pg:18.7-1.5.0",
                     "to_key": "pg-18",
+                    "to_cache_ref": f"{CACHE}:pg-18-linux-amd64",
                     "to_build_args": "PG_VERSION=18.7",
                     "to_values": "PG_VERSION=18.7\nVCHORD_VERSION=1.5.0",
                     "from_pull": "ghcr.io/old/pg:18.6-1.1.1@sha256:abc",
@@ -331,12 +348,16 @@ class UpgradeTestEntriesTest(unittest.TestCase):
                     "dir": "pg",
                     "context": "pg",
                     "dockerfile": "pg/Dockerfile",
+                    "platform": "linux/amd64",
+                    "runner": builder.DEFAULT_RUNNER,
                     "to_image": "localhost/pg:19.0-1.5.0",
                     "to_key": "pg-19",
+                    "to_cache_ref": f"{CACHE}:pg-19-linux-amd64",
                     "to_build_args": "PG_VERSION=19.0",
                     "to_values": "PG_VERSION=19.0\nVCHORD_VERSION=1.5.0",
                     "from_image": "localhost/pg:18.7-1.5.0",
                     "from_key": "pg-18",
+                    "from_cache_ref": f"{CACHE}:pg-18-linux-amd64",
                     "from_build_args": "PG_VERSION=18.7",
                     "title": "18 to 19",
                 },
@@ -346,9 +367,6 @@ class UpgradeTestEntriesTest(unittest.TestCase):
     def test_skips_unselected_services_outside_a_rebuild(self) -> None:
         self.assertEqual(self.entries(set()), [])
 
-    def test_runs_in_a_rebuild_without_scheduled_rebuild(self) -> None:
-        self.assertEqual(len(self.entries(set(), rebuild=True)), 2)
-
     def test_rejects_an_unknown_variant(self) -> None:
         self.cfg["upgradeTests"] = [{"fromVariant": "17", "toVariant": "18"}]
         self.write()
@@ -356,19 +374,31 @@ class UpgradeTestEntriesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fromVariant '17' is not a variant"):
             self.entries({"pg"})
 
-    def test_marks_merge_entries_of_tested_services(self) -> None:
-        self.assertEqual(
-            {svc["upgrade_tested"] for svc in builder.load_services()}, {"true"}
-        )
-
-    def test_rebuild_emits_tests_for_a_service_it_does_not_rebuild(self) -> None:
+    def rebuild_output(self) -> dict[str, str]:
         output = pathlib.Path("github_output")
         output.touch()
         with mock.patch.dict(
-            os.environ, {"REBUILD": "true", "GITHUB_OUTPUT": str(output)}
+            os.environ,
+            {"REBUILD": "true", "GITHUB_OUTPUT": str(output), "CACHE_REPO": CACHE},
         ):
             self.assertEqual(builder.main(), 0)
-        lines = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def test_marks_merge_entries_of_services_with_emitted_tests(self) -> None:
+        self.cfg["scheduledRebuild"] = True
+        self.write()
+        pathlib.Path("other").mkdir()
+        pathlib.Path("other", "service.json").write_text('{"scheduledRebuild": true}')
+
+        merge = json.loads(self.rebuild_output()["merge_matrix"])["include"]
+
+        self.assertEqual(
+            {(svc["name"], svc.get("upgrade_tested")) for svc in merge},
+            {("pg", "true"), ("other", None)},
+        )
+
+    def test_rebuild_emits_tests_for_a_service_it_does_not_rebuild(self) -> None:
+        lines = self.rebuild_output()
 
         self.assertEqual(json.loads(lines["matrix"]), {"include": []})
         self.assertEqual(len(json.loads(lines["upgrade_matrix"])["include"]), 2)

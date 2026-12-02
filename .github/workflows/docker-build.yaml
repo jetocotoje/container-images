@@ -49,6 +49,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           BEFORE_SHA: ${{ github.event.before || '' }}
+          CACHE_REPO: ${{ env.REGISTRY }}/${{ github.repository }}/buildcache
 
   build:
     needs: generate-matrix
@@ -93,19 +94,19 @@ jobs:
         id: refs
         env:
           PR_FORK: ${{ github.event.pull_request.head.repo.fork }}
+          CACHE_REF: ${{ matrix.cache_ref }}
         run: |
           image="$(printf '%s/%s/%s' "${REGISTRY}" "${IMAGE_PREFIX}" "${{ matrix.name }}" | tr '[:upper:]' '[:lower:]')"
-          cache_ref="$(printf '%s/%s/buildcache' "${REGISTRY}" "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]'):${KEY}-${{ matrix.slug }}"
           push_outputs="type=image,name=${image},push-by-digest=true,name-canonical=true,push=true"
           cache_to=""
           # Fork PRs run with a read-only GITHUB_TOKEN and cannot push the cache.
           if [ "${PR_FORK}" != "true" ]; then
-            cache_to="type=registry,mode=max,ref=${cache_ref}"
+            cache_to="type=registry,mode=max,ref=${CACHE_REF}"
           fi
           {
             echo "image=${image}"
             if [ "${REBUILD}" != "true" ]; then
-              echo "cache_from=type=registry,ref=${cache_ref}"
+              echo "cache_from=type=registry,ref=${CACHE_REF}"
             fi
             if [ "${{ matrix.smoke }}" = "true" ]; then
               # Only a smoke-tested build may reach the registry, its cache included.
@@ -185,7 +186,7 @@ jobs:
   upgrade-test:
     name: upgrade-test (${{ matrix.title }})
     needs: [generate-matrix, build]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     if: ${{ !cancelled() && needs.generate-matrix.outputs.has-upgrade-tests == 'true' }}
     timeout-minutes: 30
     strategy:
@@ -200,53 +201,40 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Compute cache refs
-        id: refs
-        env:
-          FROM_KEY: ${{ matrix.from_key }}
-          TO_KEY: ${{ matrix.to_key }}
-        run: |
-          cache_repo="$(printf '%s/%s/buildcache' "${REGISTRY}" "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
-          if [ "${REBUILD}" != "true" ]; then
-            if [ -n "${FROM_KEY}" ]; then
-              echo "from_cache=type=registry,ref=${cache_repo}:${FROM_KEY}-linux-amd64" >> "$GITHUB_OUTPUT"
-            fi
-            echo "to_cache=type=registry,ref=${cache_repo}:${TO_KEY}-linux-amd64" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Pull ${{ matrix.from_pull }}
         if: ${{ matrix.from_pull }}
         env:
           FROM_PULL: ${{ matrix.from_pull }}
           FROM_IMAGE: ${{ matrix.from_image }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          docker pull --platform linux/amd64 "${FROM_PULL}"
+          docker pull --platform "${PLATFORM}" "${FROM_PULL}"
           docker tag "${FROM_PULL}" "${FROM_IMAGE}"
 
-      - name: Build ${{ matrix.from_key }} (linux/amd64)
+      - name: Build ${{ matrix.from_key }} (${{ matrix.platform }})
         if: ${{ matrix.from_key }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
+          platforms: ${{ matrix.platform }}
           build-args: ${{ matrix.from_build_args }}
           load: true
           tags: ${{ matrix.from_image }}
           no-cache: ${{ env.REBUILD == 'true' }}
-          cache-from: ${{ steps.refs.outputs.from_cache }}
+          cache-from: ${{ env.REBUILD != 'true' && format('type=registry,ref={0}', matrix.from_cache_ref) || '' }}
 
-      - name: Build ${{ matrix.to_key }} (linux/amd64)
+      - name: Build ${{ matrix.to_key }} (${{ matrix.platform }})
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
+          platforms: ${{ matrix.platform }}
           build-args: ${{ matrix.to_build_args }}
           load: true
           tags: ${{ matrix.to_image }}
           no-cache: ${{ env.REBUILD == 'true' }}
-          cache-from: ${{ steps.refs.outputs.to_cache }}
+          cache-from: ${{ env.REBUILD != 'true' && format('type=registry,ref={0}', matrix.to_cache_ref) || '' }}
 
       - name: Test the upgrade
         env:
