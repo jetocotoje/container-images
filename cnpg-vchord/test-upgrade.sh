@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Usage: test-upgrade.sh FROM_IMAGE TO_IMAGE
 #
-# Both images must be in the local Docker image store under tags that start
-# with their PostgreSQL version. Starts a CloudNativePG cluster on FROM_IMAGE in
-# a new kind cluster, builds a vchordrq index, switches imageName to TO_IMAGE
-# and fails unless the server runs TO_IMAGE's PostgreSQL major, vchord updates
-# to the version TO_IMAGE ships, and queries still use the same index.
+# Both images must be in the local Docker image store. PG_MAJOR and
+# VCHORD_VERSION must be TO_IMAGE's. Starts a CloudNativePG cluster on
+# FROM_IMAGE in a new kind cluster, builds a vchordrq index, switches imageName
+# to TO_IMAGE and fails unless the server runs PG_MAJOR, vchord updates to
+# VCHORD_VERSION, and queries still read the same index files. Deletes the kind
+# cluster on exit.
 set -euo pipefail
+: "${PG_MAJOR:?}" "${VCHORD_VERSION:?}"
 
 # renovate: datasource=github-releases depName=cloudnative-pg/cloudnative-pg extractVersion=^v(?<version>.+)$
 CNPG_VERSION=1.30.2
@@ -16,18 +18,7 @@ to="$2"
 kind_cluster=cnpg-upgrade
 pod=vchord-1
 
-kind create cluster --name "$kind_cluster" --wait 180s
-platform="$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
 archive="$(mktemp)"
-for image in "$from" "$to"; do
-    # kind imports every platform of an image, and a pulled index lacks the others' layers.
-    docker save --platform "$platform" --output "$archive" "$image"
-    kind load image-archive --name "$kind_cluster" "$archive"
-done
-rm "$archive"
-kubectl apply --server-side \
-    -f "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v${CNPG_VERSION}/cnpg-${CNPG_VERSION}.yaml"
-kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=180s
 
 diagnose() {
     kubectl get cluster,pods,jobs -o wide
@@ -43,8 +34,20 @@ on_exit() {
     if [ "$status" -ne 0 ]; then
         (set +e; diagnose) >&2
     fi
+    rm -f "$archive"
+    kind delete cluster --name "$kind_cluster"
 }
 trap on_exit EXIT
+
+kind create cluster --name "$kind_cluster" --wait 180s
+platform="$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
+for image in "$from" "$to"; do
+    docker save --platform "$platform" --output "$archive" "$image"
+    kind load image-archive --name "$kind_cluster" "$archive"
+done
+kubectl apply --server-side \
+    -f "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v${CNPG_VERSION}/cnpg-${CNPG_VERSION}.yaml"
+kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=180s
 
 psql() {
     kubectl exec -i "$pod" -c postgres -- \
@@ -94,7 +97,7 @@ SELECT i, ARRAY[i % 7, i % 11, i % 13]::real[]::vector
 FROM generate_series(1, 1000) AS i;
 CREATE INDEX items_embedding_idx ON items USING vchordrq (embedding vector_l2_ops);
 SQL
-index_oid="$(psql --command="SELECT 'items_embedding_idx'::regclass::oid")"
+index="$(psql --command="SELECT oid || '/' || pg_relation_filenode(oid) FROM pg_class WHERE relname = 'items_embedding_idx'")"
 echo "before: $(psql --command="SELECT version()"), vchord $(psql --command="SELECT extversion FROM pg_extension WHERE extname = 'vchord'")"
 
 kubectl patch cluster vchord --type=merge --patch="{\"spec\":{\"imageName\":\"${to}\"}}"
@@ -103,10 +106,10 @@ wait_for_image "$to"
 psql --command="ALTER EXTENSION vchord UPDATE"
 echo "after: $(psql --command="SELECT version()"), vchord $(psql --command="SELECT extversion FROM pg_extension WHERE extname = 'vchord'")"
 
-tag="${to##*:}"
-psql --set=major="${tag%%.*}" --set=index_oid="$index_oid" <<'SQL'
+psql --set=major="$PG_MAJOR" --set=vchord="$VCHORD_VERSION" --set=index="$index" <<'SQL'
 SET upgrade_test.major = :'major';
-SET upgrade_test.index_oid = :'index_oid';
+SET upgrade_test.vchord = :'vchord';
+SET upgrade_test.index = :'index';
 DO $$
 DECLARE
     -- No two rows lie at the same distance from this point.
@@ -116,9 +119,10 @@ DECLARE
     ) AS ranked$q$;
     major integer := current_setting('server_version_num')::integer / 10000;
     expected_major integer := current_setting('upgrade_test.major')::integer;
-    index_oid oid := current_setting('upgrade_test.index_oid')::oid;
+    expected_vchord text := current_setting('upgrade_test.vchord');
+    expected_index text := current_setting('upgrade_test.index');
+    index text;
     installed text;
-    shipped text;
     plan text;
     exact text;
     found text;
@@ -126,17 +130,20 @@ BEGIN
     IF major <> expected_major THEN
         RAISE EXCEPTION 'expected PostgreSQL %, got %', expected_major, major;
     END IF;
-    SELECT extversion, default_version INTO installed, shipped
-    FROM pg_extension JOIN pg_available_extensions ON name = extname
-    WHERE extname = 'vchord';
-    IF installed <> shipped THEN
-        RAISE EXCEPTION 'expected vchord %, got %', shipped, installed;
+    SELECT extversion INTO installed FROM pg_extension WHERE extname = 'vchord';
+    IF installed IS DISTINCT FROM expected_vchord THEN
+        RAISE EXCEPTION 'expected vchord %, got %', expected_vchord, installed;
     END IF;
-    IF 'items_embedding_idx'::regclass::oid <> index_oid THEN
-        RAISE EXCEPTION 'expected index oid %, got %', index_oid, 'items_embedding_idx'::regclass::oid;
+    SELECT oid || '/' || pg_relation_filenode(oid) INTO index
+    FROM pg_class WHERE relname = 'items_embedding_idx';
+    IF index IS DISTINCT FROM expected_index THEN
+        RAISE EXCEPTION 'expected index oid/filenode %, got %', expected_index, index;
     END IF;
     SET LOCAL enable_indexscan = off;
     EXECUTE query INTO exact;
+    IF cardinality(string_to_array(exact, ',')) IS DISTINCT FROM 5 THEN
+        RAISE EXCEPTION 'expected an exact scan to return 5 ids, got %', exact;
+    END IF;
     SET LOCAL enable_indexscan = on;
     SET LOCAL enable_seqscan = off;
     EXECUTE 'EXPLAIN (FORMAT JSON) ' || query INTO plan;
@@ -144,7 +151,7 @@ BEGIN
         RAISE EXCEPTION 'expected the query to use items_embedding_idx, plan: %', plan;
     END IF;
     EXECUTE query INTO found;
-    IF found <> exact THEN
+    IF found IS DISTINCT FROM exact THEN
         RAISE EXCEPTION 'expected the index to return ids %, got %', exact, found;
     END IF;
 END

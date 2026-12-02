@@ -253,7 +253,10 @@ jobs:
           DIR: ${{ matrix.dir }}
           FROM_IMAGE: ${{ matrix.from_image }}
           TO_IMAGE: ${{ matrix.to_image }}
-        run: bash "${DIR}/test-upgrade.sh" "${FROM_IMAGE}" "${TO_IMAGE}"
+          TO_VALUES: ${{ matrix.to_values }}
+        run: |
+          mapfile -t values <<< "${TO_VALUES}"
+          env "${values[@]}" bash "${DIR}/test-upgrade.sh" "${FROM_IMAGE}" "${TO_IMAGE}"
 
   merge:
     needs: [generate-matrix, build, upgrade-test]

@@ -31,7 +31,10 @@ A service whose ``service.json`` sets ``"variants": {"<variant>": {"<ARG>":
 A service whose ``service.json`` lists ``upgradeTests`` gets one
 ``upgrade_matrix`` entry per test when it is selected and in every rebuild,
 whether or not it sets ``scheduledRebuild``. Each test names ``toVariant`` and
-either ``fromVariant`` or an external ``fromImage``. Its merge entries carry
+either ``fromVariant`` or an external ``fromImage``. The workflow runs
+``<service>/test-upgrade.sh FROM_IMAGE TO_IMAGE`` with both images loaded
+under ``localhost/`` names and with ``to_values``, the target variant's build
+args and ``versionArgs``, in its environment. The service's merge entries carry
 ``upgrade_tested`` so that a failed test stops their publishing.
 """
 
@@ -230,10 +233,8 @@ def variant_tag_errors(services: Sequence[Dict[str, str]]) -> List[str]:
     return errors
 
 
-def local_image(svc: Dict[str, str]) -> str:
-    cfg = json.loads(pathlib.Path(svc["dir"], "service.json").read_text())
-    tag = renderer.fill_template(cfg["tagTemplates"][0], variant_values(svc, cfg))
-    return f"localhost/{svc['name']}:{tag}"
+def local_image(name: str, cfg: Dict[str, object], values: Dict[str, str]) -> str:
+    return f"localhost/{name}:{renderer.fill_template(cfg['tagTemplates'][0], values)}"
 
 
 def upgrade_test_entries(
@@ -248,10 +249,10 @@ def upgrade_test_entries(
     entries: List[Dict[str, str]] = []
     for cfg_path in sorted(pathlib.Path(".").glob("*/service.json")):
         name = cfg_path.parent.name
-        tests = json.loads(cfg_path.read_text()).get("upgradeTests", [])
+        cfg = json.loads(cfg_path.read_text())
         if not (rebuild or name in selected_names):
             continue
-        for test in tests:
+        for test in cfg.get("upgradeTests", []):
             def variant(field: str) -> Dict[str, str]:
                 svc = variants.get((name, test[field]))
                 if svc is None:
@@ -262,14 +263,16 @@ def upgrade_test_entries(
                 return svc
 
             to = variant("toVariant")
+            to_values = variant_values(to, cfg)
             entry = {
                 "name": name,
                 "dir": to["dir"],
                 "context": to["context"],
                 "dockerfile": to["dockerfile"],
-                "to_image": local_image(to),
+                "to_image": local_image(name, cfg, to_values),
                 "to_key": to["key"],
                 "to_build_args": to["build_args"],
+                "to_values": "\n".join(f"{k}={v}" for k, v in sorted(to_values.items())),
             }
             if "fromImage" in test:
                 ref = test["fromImage"]
@@ -278,7 +281,7 @@ def upgrade_test_entries(
                 entry["title"] = f"{ref.split('@', 1)[0]} to {test['toVariant']}"
             else:
                 source = variant("fromVariant")
-                entry["from_image"] = local_image(source)
+                entry["from_image"] = local_image(name, cfg, variant_values(source, cfg))
                 entry["from_key"] = source["key"]
                 entry["from_build_args"] = source["build_args"]
                 entry["title"] = f"{test['fromVariant']} to {test['toVariant']}"
