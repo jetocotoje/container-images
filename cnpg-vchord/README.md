@@ -54,12 +54,17 @@ TensorChord's `ghcr.io/tensorchord/cloudnative-vectorchord` images are the `syst
 to the matching `-system-bookworm` tag. These images start at PostgreSQL 18. Clusters on an older major upgrade to 18
 on TensorChord's images first.
 
-1. Set `imageName` to a tag with the same PostgreSQL major and an equal or newer minor, for example
-   `ghcr.io/jetocotoje/cnpg-vchord:18.7-1.5.0-system-bookworm`. CloudNativePG restarts the instances on the new image.
-2. In each database that uses vchord, run `ALTER EXTENSION vchord UPDATE;`. The image ships upgrade scripts from
-   every earlier vchord release.
-3. Read the [vchord release notes](https://github.com/pgsty/vchord/releases) between your old and new versions for
+1. Before switching, take a backup and check the vchord version in each database that uses it:
+   `SELECT extversion FROM pg_extension WHERE extname = 'vchord';`. Upgrading from 1.0.0 or earlier drops every
+   `scalar8` column with its data. On such a database, list those columns with
+   `SELECT attrelid::regclass, attname FROM pg_attribute WHERE atttypid = 'scalar8'::regtype AND NOT attisdropped;`
+   and move their data to another type while still on TensorChord's image.
+2. Read the [vchord release notes](https://github.com/pgsty/vchord/releases) between your old and new versions for
    indexes that need a `REINDEX`.
+3. Set `imageName` to a tag with the same PostgreSQL major and an equal or newer minor, for example
+   `ghcr.io/jetocotoje/cnpg-vchord:18.7-1.5.0-system-bookworm`. CloudNativePG restarts the instances on the new image.
+4. In each database that uses vchord, run `ALTER EXTENSION vchord UPDATE;`. The image ships upgrade scripts from
+   every earlier vchord release.
 
 ## License and source
 
