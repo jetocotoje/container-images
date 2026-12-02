@@ -112,6 +112,14 @@
       "depNameTemplate": "ghcr.io/cloudnative-pg/postgresql",
       "currentValueTemplate": "{{{pgVersion}}}-{{{flavour}}}-{{{os}}}",
       "autoReplaceStringTemplate": "\"PG_VERSION\": \"{{{replace '-.*$' '' newValue}}}\", \"FLAVOUR\": \"{{{replace '^[^-]+-([^-]+)-.*$' '$1' newValue}}}\", \"OS\": \"{{{replace '^.*-' '' newValue}}}\", \"PG_DIGEST\": \"{{{newDigest}}}\""
+    },
+    {
+      "customType": "regex",
+      "description": "Update the CloudNativePG operator that the cnpg-vchord upgrade tests install",
+      "managerFilePatterns": ["/^cnpg-vchord/test-upgrade\\.sh$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s+extractVersion=(?<extractVersion>\\S+)\\s*\\nCNPG_VERSION=(?<currentValue>\\S+)"
+      ]
     }
   ]
 }

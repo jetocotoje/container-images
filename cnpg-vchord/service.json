@@ -15,5 +15,12 @@
     "19-system-trixie": {"PG_MAJOR": "19", "PG_VERSION": "19.0", "FLAVOUR": "system", "OS": "trixie", "PG_DIGEST": "sha256:1af62b4632729943943c9cbb1735ad9616b590c34e31c7cbf40a93078f2c2abd"},
     "19-standard-bookworm": {"PG_MAJOR": "19", "PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:648b273a4ffe4ebeec4b3cfdce413abd097f119aa2e6b77561d255dcf4f11239"},
     "19-standard-trixie": {"PG_MAJOR": "19", "PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "trixie", "PG_DIGEST": "sha256:9a7265791a44b34f03d87782b3e727b2b5ced6e0cad518ed14818bd25265a587"}
-  }
+  },
+  "upgradeTests": [
+    {"fromImage": "ghcr.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1@sha256:c7672bc011351a587cc292a94aac7eeebb593ed2e120077bd9c9944c9467db93", "toVariant": "18-system-bookworm"},
+    {"fromVariant": "18-system-bookworm", "toVariant": "19-system-bookworm"},
+    {"fromVariant": "18-system-trixie", "toVariant": "19-system-trixie"},
+    {"fromVariant": "18-standard-bookworm", "toVariant": "19-standard-bookworm"},
+    {"fromVariant": "18-standard-trixie", "toVariant": "19-standard-trixie"}
+  ]
 }
