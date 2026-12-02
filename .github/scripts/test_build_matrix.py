@@ -366,6 +366,19 @@ class ClusterTestEntriesTest(unittest.TestCase):
             ],
         )
 
+    def test_a_test_without_a_source_image_loads_only_its_target_with_its_env(self) -> None:
+        self.cfg["clusterTests"] = [
+            {"script": "t.sh", "toVariant": "18", "env": {"PG_VERSION": "18.6", "OS": "trixie"}}
+        ]
+        self.write()
+
+        [entry] = self.entries({"pg"})
+
+        self.assertEqual(entry["title"], "pg 18")
+        self.assertEqual(entry["to_image"], "localhost/pg:18.7-1.5.0")
+        self.assertEqual(entry["env"], "OS=trixie\nPG_VERSION=18.6\nVCHORD_VERSION=1.5.0")
+        self.assertNotIn("from_image", entry)
+
     def test_skips_unselected_services_outside_a_rebuild(self) -> None:
         self.assertEqual(self.entries(set()), [])
 

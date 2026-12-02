@@ -245,7 +245,7 @@ jobs:
           SCRIPT_ENV: ${{ matrix.env }}
         run: |
           mapfile -t values <<< "${SCRIPT_ENV}"
-          env "${values[@]}" bash "${DIR}/${SCRIPT}" "${FROM_IMAGE}" "${TO_IMAGE}"
+          env "${values[@]}" bash "${DIR}/${SCRIPT}" ${FROM_IMAGE:+"${FROM_IMAGE}"} "${TO_IMAGE}"
 
   merge:
     needs: [generate-matrix, build, cluster-test]

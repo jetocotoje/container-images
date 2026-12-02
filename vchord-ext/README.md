@@ -6,7 +6,9 @@ vchord's library in `/lib`, its control and SQL files in `/share/extension` and 
 the latest vchord release's `.deb` after checking it against the SHA-256 file published with that release.
 
 Every build mounts these files into CloudNativePG's `standard` PostgreSQL image on `bookworm`, starts a server that
-finds vchord only there, preloads it, builds a `vchordrq` index and checks that a query uses it.
+finds vchord only there, preloads it, builds a `vchordrq` index and checks that a query uses it. Before an image is
+published, and weekly, CI also runs the Cluster below in kind with CloudNativePG's `standard` image on `trixie`, and the
+same checks run in it.
 
 ## Image
 

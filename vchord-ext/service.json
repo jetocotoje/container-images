@@ -5,5 +5,9 @@
   "variants": {
     "18": {"PG_MAJOR": "18", "PG_VERSION": "18.7", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:16127a86b16cfb45269aec7c1be34e4d29d347ef505745941aabb2767879b25a"},
     "19": {"PG_MAJOR": "19", "PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:648b273a4ffe4ebeec4b3cfdce413abd097f119aa2e6b77561d255dcf4f11239"}
-  }
+  },
+  "clusterTests": [
+    {"script": "test-cluster.sh", "toVariant": "18", "env": {"PG_VERSION": "18.7", "FLAVOUR": "standard", "OS": "trixie", "PG_DIGEST": "sha256:642f8994614f9cd395c59d29092d2c4b6e8d36694b27c76f16a3a5fecfb0343d"}},
+    {"script": "test-cluster.sh", "toVariant": "19", "env": {"PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "trixie", "PG_DIGEST": "sha256:9a7265791a44b34f03d87782b3e727b2b5ced6e0cad518ed14818bd25265a587"}}
+  ]
 }

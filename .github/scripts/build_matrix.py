@@ -36,10 +36,11 @@ A service whose ``service.json`` lists ``clusterTests`` gets one
 ``cluster_test_matrix`` entry per test when it is selected and in every
 rebuild, whether or not it sets ``scheduledRebuild``. Tests run on
 linux/amd64. Each test names a ``script`` in the service directory, a
-``toVariant`` and either a ``fromVariant`` or an external ``fromImage``. The
-workflow runs ``<service>/<script> FROM_IMAGE TO_IMAGE`` with both images
-loaded under ``localhost/`` names and with ``env``, the target variant's build
-args and ``versionArgs``, in its environment. Merge entries of a service with
+``toVariant``, optionally a ``fromVariant`` or an external ``fromImage``, and
+an optional ``env`` object. The workflow runs ``<service>/<script>
+[FROM_IMAGE] TO_IMAGE`` with the images loaded under ``localhost/`` names and
+with ``env``, the target variant's build args and ``versionArgs`` overridden
+by the test's ``env``, in its environment. Merge entries of a service with
 emitted tests carry ``cluster_tested`` so that a failed test stops their
 publishing.
 """
@@ -276,6 +277,7 @@ def cluster_test_entries(
 
             to = variant("toVariant")
             to_values = variant_values(to, cfg)
+            script_env = {**to_values, **test.get("env", {})}
             entry = {
                 "name": name,
                 "dir": to["dir"],
@@ -288,14 +290,14 @@ def cluster_test_entries(
                 "to_key": to["key"],
                 "to_cache_ref": cache_ref(cache_repo, to["key"], CLUSTER_TEST_PLATFORM),
                 "to_build_args": to["build_args"],
-                "env": "\n".join(f"{k}={v}" for k, v in sorted(to_values.items())),
+                "env": "\n".join(f"{k}={v}" for k, v in sorted(script_env.items())),
             }
             if "fromImage" in test:
                 ref = test["fromImage"]
                 entry["from_pull"] = ref
                 entry["from_image"] = "localhost/" + ref.split("@", 1)[0].rsplit("/", 1)[-1]
                 entry["title"] = f"{ref.split('@', 1)[0]} to {test['toVariant']}"
-            else:
+            elif "fromVariant" in test:
                 source = variant("fromVariant")
                 entry["from_image"] = local_image(name, cfg, variant_values(source, cfg))
                 entry["from_key"] = source["key"]
@@ -304,6 +306,8 @@ def cluster_test_entries(
                 )
                 entry["from_build_args"] = source["build_args"]
                 entry["title"] = f"{test['fromVariant']} to {test['toVariant']}"
+            else:
+                entry["title"] = f"{name} {test['toVariant']}"
             entries.append(entry)
     return entries
 

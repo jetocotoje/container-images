@@ -115,8 +115,8 @@
     },
     {
       "customType": "regex",
-      "description": "Update the CloudNativePG operator that the cnpg-vchord upgrade tests install",
-      "managerFilePatterns": ["/^cnpg-vchord/test-upgrade\\.sh$/"],
+      "description": "Update the CloudNativePG operator that the cnpg-vchord and vchord-ext cluster tests install",
+      "managerFilePatterns": ["/^(cnpg-vchord/test-upgrade|vchord-ext/test-cluster)\\.sh$/"],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s+extractVersion=(?<extractVersion>\\S+)\\s*\\nCNPG_VERSION=(?<currentValue>\\S+)"
       ]
