@@ -2,7 +2,7 @@
 
 CloudNativePG PostgreSQL operand images with the [vchord](https://github.com/pgsty/vchord) vector search extension.
 Each image is a CloudNativePG `ghcr.io/cloudnative-pg/postgresql` image with the latest vchord release installed from
-its checksum-verified `.deb`. Every build starts a server with vchord preloaded, builds a `vchordrq` index and checks
+its `.deb`, checked against the SHA-256 file published with that release. Every build starts a server with vchord preloaded, builds a `vchordrq` index and checks
 that a query uses it.
 
 ## Image
