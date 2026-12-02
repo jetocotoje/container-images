@@ -46,4 +46,4 @@ END
 $$;
 SQL
 
-echo "vchord smoke test passed"
+echo "vchord test passed"

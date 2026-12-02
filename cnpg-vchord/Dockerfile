@@ -29,5 +29,5 @@ RUN --mount=type=bind,from=vchord,target=/tmp/vchord \
 
 USER 26
 
-RUN --mount=type=bind,source=smoke-test.sh,target=/tmp/smoke-test.sh \
-    bash /tmp/smoke-test.sh
+RUN --mount=type=bind,source=test-vchord.sh,target=/tmp/test-vchord.sh \
+    bash /tmp/test-vchord.sh
