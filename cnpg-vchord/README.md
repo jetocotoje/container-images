@@ -57,7 +57,7 @@ on TensorChord's images first.
 1. Before switching, take a backup and check the vchord version in each database that uses it:
    `SELECT extversion FROM pg_extension WHERE extname = 'vchord';`. Upgrading from 1.0.0 or earlier drops every
    `scalar8` column with its data. On such a database, list those columns with
-   `SELECT attrelid::regclass, attname FROM pg_attribute WHERE atttypid = 'scalar8'::regtype AND NOT attisdropped;`
+   `SELECT attrelid::regclass, attname FROM pg_attribute JOIN pg_class ON pg_class.oid = attrelid WHERE atttypid = 'scalar8'::regtype AND relkind IN ('r', 'p', 'm') AND NOT attisdropped;`
    and move their data to another type while still on TensorChord's image.
 2. Read the [vchord release notes](https://github.com/pgsty/vchord/releases) between your old and new versions for
    indexes that need a `REINDEX`.
