@@ -5,7 +5,7 @@
 
   "packageRules": [
     {
-      "matchCategories": ["docker"],
+      "matchDatasources": ["docker"],
       "enabled": true,
       "pinDigests": true,
       "automerge": true,
@@ -28,7 +28,7 @@
     },
     {
       "description": "Bump base image digests together once a week, before the Monday 04:00 UTC rebuild",
-      "matchCategories": ["docker"],
+      "matchDatasources": ["docker"],
       "matchUpdateTypes": ["digest"],
       "groupName": "base image digests",
       "groupSlug": "base-image-digests",
