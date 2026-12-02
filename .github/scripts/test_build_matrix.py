@@ -292,7 +292,7 @@ class VariantTagErrorsTest(unittest.TestCase):
         self.assertEqual(output.read_text(), "")
 
 
-class UpgradeTestEntriesTest(unittest.TestCase):
+class ClusterTestEntriesTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -308,9 +308,9 @@ class UpgradeTestEntriesTest(unittest.TestCase):
                 "18": {"PG_VERSION": "18.7"},
                 "19": {"PG_VERSION": "19.0"},
             },
-            "upgradeTests": [
-                {"fromImage": "ghcr.io/old/pg:18.6-1.1.1@sha256:abc", "toVariant": "18"},
-                {"fromVariant": "18", "toVariant": "19"},
+            "clusterTests": [
+                {"script": "t.sh", "fromImage": "ghcr.io/old/pg:18.6-1.1.1@sha256:abc", "toVariant": "18"},
+                {"script": "t.sh", "fromVariant": "18", "toVariant": "19"},
             ],
         }
         self.write()
@@ -319,7 +319,7 @@ class UpgradeTestEntriesTest(unittest.TestCase):
         pathlib.Path("pg", "service.json").write_text(json.dumps(self.cfg))
 
     def entries(self, selected: set[str], rebuild: bool = False) -> list[dict[str, str]]:
-        return builder.upgrade_test_entries(
+        return builder.cluster_test_entries(
             builder.load_services(), selected, rebuild, CACHE
         )
 
@@ -332,13 +332,14 @@ class UpgradeTestEntriesTest(unittest.TestCase):
                     "dir": "pg",
                     "context": "pg",
                     "dockerfile": "pg/Dockerfile",
+                    "script": "t.sh",
                     "platform": "linux/amd64",
                     "runner": builder.DEFAULT_RUNNER,
                     "to_image": "localhost/pg:18.7-1.5.0",
                     "to_key": "pg-18",
                     "to_cache_ref": f"{CACHE}:pg-18-linux-amd64",
                     "to_build_args": "PG_VERSION=18.7",
-                    "to_values": "PG_VERSION=18.7\nVCHORD_VERSION=1.5.0",
+                    "env": "PG_VERSION=18.7\nVCHORD_VERSION=1.5.0",
                     "from_pull": "ghcr.io/old/pg:18.6-1.1.1@sha256:abc",
                     "from_image": "localhost/pg:18.6-1.1.1",
                     "title": "ghcr.io/old/pg:18.6-1.1.1 to 18",
@@ -348,13 +349,14 @@ class UpgradeTestEntriesTest(unittest.TestCase):
                     "dir": "pg",
                     "context": "pg",
                     "dockerfile": "pg/Dockerfile",
+                    "script": "t.sh",
                     "platform": "linux/amd64",
                     "runner": builder.DEFAULT_RUNNER,
                     "to_image": "localhost/pg:19.0-1.5.0",
                     "to_key": "pg-19",
                     "to_cache_ref": f"{CACHE}:pg-19-linux-amd64",
                     "to_build_args": "PG_VERSION=19.0",
-                    "to_values": "PG_VERSION=19.0\nVCHORD_VERSION=1.5.0",
+                    "env": "PG_VERSION=19.0\nVCHORD_VERSION=1.5.0",
                     "from_image": "localhost/pg:18.7-1.5.0",
                     "from_key": "pg-18",
                     "from_cache_ref": f"{CACHE}:pg-18-linux-amd64",
@@ -368,7 +370,7 @@ class UpgradeTestEntriesTest(unittest.TestCase):
         self.assertEqual(self.entries(set()), [])
 
     def test_rejects_an_unknown_variant(self) -> None:
-        self.cfg["upgradeTests"] = [{"fromVariant": "17", "toVariant": "18"}]
+        self.cfg["clusterTests"] = [{"script": "t.sh", "fromVariant": "17", "toVariant": "18"}]
         self.write()
 
         with self.assertRaisesRegex(ValueError, "fromVariant '17' is not a variant"):
@@ -393,7 +395,7 @@ class UpgradeTestEntriesTest(unittest.TestCase):
         merge = json.loads(self.rebuild_output()["merge_matrix"])["include"]
 
         self.assertEqual(
-            {(svc["name"], svc.get("upgrade_tested")) for svc in merge},
+            {(svc["name"], svc.get("cluster_tested")) for svc in merge},
             {("pg", "true"), ("other", None)},
         )
 
@@ -401,8 +403,8 @@ class UpgradeTestEntriesTest(unittest.TestCase):
         lines = self.rebuild_output()
 
         self.assertEqual(json.loads(lines["matrix"]), {"include": []})
-        self.assertEqual(len(json.loads(lines["upgrade_matrix"])["include"]), 2)
-        self.assertEqual(lines["has_upgrade_tests"], "true")
+        self.assertEqual(len(json.loads(lines["cluster_test_matrix"])["include"]), 2)
+        self.assertEqual(lines["has_cluster_tests"], "true")
 
 
 class SelectServicesTest(unittest.TestCase):
@@ -487,8 +489,8 @@ class WriteOutputTest(unittest.TestCase):
             {"include": [{"name": "librespeed"}]},
         )
         self.assertEqual(lines[2], "has_work=true")
-        self.assertEqual(lines[3], 'upgrade_matrix={"include": []}')
-        self.assertEqual(lines[4], "has_upgrade_tests=false")
+        self.assertEqual(lines[3], 'cluster_test_matrix={"include": []}')
+        self.assertEqual(lines[4], "has_cluster_tests=false")
 
 
 if __name__ == "__main__":

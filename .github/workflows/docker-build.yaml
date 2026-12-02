@@ -33,8 +33,8 @@ jobs:
       matrix: ${{ steps.build-matrix.outputs.matrix }}
       merge-matrix: ${{ steps.build-matrix.outputs.merge_matrix }}
       has-work: ${{ steps.build-matrix.outputs.has_work }}
-      upgrade-matrix: ${{ steps.build-matrix.outputs.upgrade_matrix }}
-      has-upgrade-tests: ${{ steps.build-matrix.outputs.has_upgrade_tests }}
+      cluster-test-matrix: ${{ steps.build-matrix.outputs.cluster_test_matrix }}
+      has-cluster-tests: ${{ steps.build-matrix.outputs.has_cluster_tests }}
       push: ${{ env.PUSH }}
     steps:
       - name: Checkout
@@ -183,15 +183,15 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  upgrade-test:
-    name: upgrade-test (${{ matrix.title }})
+  cluster-test:
+    name: cluster-test (${{ matrix.title }})
     needs: [generate-matrix, build]
     runs-on: ${{ matrix.runner }}
-    if: ${{ !cancelled() && needs.generate-matrix.outputs.has-upgrade-tests == 'true' }}
+    if: ${{ !cancelled() && needs.generate-matrix.outputs.has-cluster-tests == 'true' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.generate-matrix.outputs.upgrade-matrix) }}
+      matrix: ${{ fromJson(needs.generate-matrix.outputs.cluster-test-matrix) }}
     permissions:
       contents: read
     steps:
@@ -236,18 +236,19 @@ jobs:
           no-cache: ${{ env.REBUILD == 'true' }}
           cache-from: ${{ env.REBUILD != 'true' && format('type=registry,ref={0}', matrix.to_cache_ref) || '' }}
 
-      - name: Test the upgrade
+      - name: Run ${{ matrix.script }}
         env:
           DIR: ${{ matrix.dir }}
+          SCRIPT: ${{ matrix.script }}
           FROM_IMAGE: ${{ matrix.from_image }}
           TO_IMAGE: ${{ matrix.to_image }}
-          TO_VALUES: ${{ matrix.to_values }}
+          SCRIPT_ENV: ${{ matrix.env }}
         run: |
-          mapfile -t values <<< "${TO_VALUES}"
-          env "${values[@]}" bash "${DIR}/test-upgrade.sh" "${FROM_IMAGE}" "${TO_IMAGE}"
+          mapfile -t values <<< "${SCRIPT_ENV}"
+          env "${values[@]}" bash "${DIR}/${SCRIPT}" "${FROM_IMAGE}" "${TO_IMAGE}"
 
   merge:
-    needs: [generate-matrix, build, upgrade-test]
+    needs: [generate-matrix, build, cluster-test]
     runs-on: ubuntu-latest
     if: ${{ !cancelled() && needs.generate-matrix.outputs.has-work == 'true' && needs.generate-matrix.outputs.push == 'true' }}
     strategy:
@@ -259,12 +260,12 @@ jobs:
     env:
       KEY: ${{ matrix.key || matrix.name }}
     steps:
-      - name: Require passed upgrade tests for ${{ env.KEY }}
-        if: ${{ matrix.upgrade_tested == 'true' && needs.upgrade-test.result != 'success' }}
+      - name: Require passed cluster tests for ${{ env.KEY }}
+        if: ${{ matrix.cluster_tested == 'true' && needs.cluster-test.result != 'success' }}
         env:
-          RESULT: ${{ needs.upgrade-test.result }}
+          RESULT: ${{ needs.cluster-test.result }}
         run: |
-          echo "Upgrade tests ended with '${RESULT}'; not publishing ${KEY}" >&2
+          echo "Cluster tests ended with '${RESULT}'; not publishing ${KEY}" >&2
           exit 1
 
       - name: Checkout

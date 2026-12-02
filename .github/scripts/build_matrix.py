@@ -28,19 +28,19 @@ A service whose ``service.json`` sets ``"variants": {"<variant>": {"<ARG>":
 ``variant``, ``key`` (``<service>-<variant>``, unique per published image) and
 ``build_args`` (``ARG=value`` lines).
 
-Build and upgrade test entries name their registry build cache, under the
+Build and cluster test entries name their registry build cache, under the
 ``CACHE_REPO`` repository, so that both jobs share one cache per image and
 platform.
 
-A service whose ``service.json`` lists ``upgradeTests`` gets one
-``upgrade_matrix`` entry per test when it is selected and in every rebuild,
-whether or not it sets ``scheduledRebuild``. Tests run on linux/amd64. Each
-test names ``toVariant`` and
-either ``fromVariant`` or an external ``fromImage``. The workflow runs
-``<service>/test-upgrade.sh FROM_IMAGE TO_IMAGE`` with both images loaded
-under ``localhost/`` names and with ``to_values``, the target variant's build
+A service whose ``service.json`` lists ``clusterTests`` gets one
+``cluster_test_matrix`` entry per test when it is selected and in every
+rebuild, whether or not it sets ``scheduledRebuild``. Tests run on
+linux/amd64. Each test names a ``script`` in the service directory, a
+``toVariant`` and either a ``fromVariant`` or an external ``fromImage``. The
+workflow runs ``<service>/<script> FROM_IMAGE TO_IMAGE`` with both images
+loaded under ``localhost/`` names and with ``env``, the target variant's build
 args and ``versionArgs``, in its environment. Merge entries of a service with
-emitted tests carry ``upgrade_tested`` so that a failed test stops their
+emitted tests carry ``cluster_tested`` so that a failed test stops their
 publishing.
 """
 
@@ -63,7 +63,7 @@ PLATFORM_RUNNERS = {
     "linux/arm64": "ubuntu-24.04-arm",
 }
 DEFAULT_RUNNER = "ubuntu-latest"
-UPGRADE_TEST_PLATFORM = "linux/amd64"
+CLUSTER_TEST_PLATFORM = "linux/amd64"
 
 
 def log(msg: str) -> None:
@@ -248,7 +248,7 @@ def local_image(name: str, cfg: Dict[str, object], values: Dict[str, str]) -> st
     return f"localhost/{name}:{renderer.fill_template(cfg['tagTemplates'][0], values)}"
 
 
-def upgrade_test_entries(
+def cluster_test_entries(
     services: Sequence[Dict[str, str]],
     selected_names: Set[str],
     rebuild: bool,
@@ -264,12 +264,12 @@ def upgrade_test_entries(
         cfg = json.loads(cfg_path.read_text())
         if not (rebuild or name in selected_names):
             continue
-        for test in cfg.get("upgradeTests", []):
+        for test in cfg.get("clusterTests", []):
             def variant(field: str) -> Dict[str, str]:
                 svc = variants.get((name, test[field]))
                 if svc is None:
                     raise ValueError(
-                        f"{cfg_path}: upgradeTests {field} {test[field]!r} "
+                        f"{cfg_path}: clusterTests {field} {test[field]!r} "
                         "is not a variant of this service"
                     )
                 return svc
@@ -281,13 +281,14 @@ def upgrade_test_entries(
                 "dir": to["dir"],
                 "context": to["context"],
                 "dockerfile": to["dockerfile"],
-                "platform": UPGRADE_TEST_PLATFORM,
-                "runner": platform_runner(UPGRADE_TEST_PLATFORM),
+                "script": test["script"],
+                "platform": CLUSTER_TEST_PLATFORM,
+                "runner": platform_runner(CLUSTER_TEST_PLATFORM),
                 "to_image": local_image(name, cfg, to_values),
                 "to_key": to["key"],
-                "to_cache_ref": cache_ref(cache_repo, to["key"], UPGRADE_TEST_PLATFORM),
+                "to_cache_ref": cache_ref(cache_repo, to["key"], CLUSTER_TEST_PLATFORM),
                 "to_build_args": to["build_args"],
-                "to_values": "\n".join(f"{k}={v}" for k, v in sorted(to_values.items())),
+                "env": "\n".join(f"{k}={v}" for k, v in sorted(to_values.items())),
             }
             if "fromImage" in test:
                 ref = test["fromImage"]
@@ -299,7 +300,7 @@ def upgrade_test_entries(
                 entry["from_image"] = local_image(name, cfg, variant_values(source, cfg))
                 entry["from_key"] = source["key"]
                 entry["from_cache_ref"] = cache_ref(
-                    cache_repo, source["key"], UPGRADE_TEST_PLATFORM
+                    cache_repo, source["key"], CLUSTER_TEST_PLATFORM
                 )
                 entry["from_build_args"] = source["build_args"]
                 entry["title"] = f"{test['fromVariant']} to {test['toVariant']}"
@@ -331,16 +332,16 @@ def write_output(
     matrix: Dict[str, List[Dict[str, str]]],
     merge_matrix: Dict[str, List[Dict[str, str]]],
     has_work: bool,
-    upgrade_matrix: Dict[str, List[Dict[str, str]]],
+    cluster_test_matrix: Dict[str, List[Dict[str, str]]],
 ) -> None:
     output_path = os.environ["GITHUB_OUTPUT"]
     with open(output_path, "a", encoding="utf-8") as fh:
         fh.write(f"matrix={json.dumps(matrix)}\n")
         fh.write(f"merge_matrix={json.dumps(merge_matrix)}\n")
         fh.write(f"has_work={'true' if has_work else 'false'}\n")
-        fh.write(f"upgrade_matrix={json.dumps(upgrade_matrix)}\n")
-        has_upgrade_tests = bool(upgrade_matrix["include"])
-        fh.write(f"has_upgrade_tests={'true' if has_upgrade_tests else 'false'}\n")
+        fh.write(f"cluster_test_matrix={json.dumps(cluster_test_matrix)}\n")
+        has_cluster_tests = bool(cluster_test_matrix["include"])
+        fh.write(f"has_cluster_tests={'true' if has_cluster_tests else 'false'}\n")
 
 
 def dump(label: str, data: object) -> None:
@@ -381,22 +382,22 @@ def main() -> int:
             print(f"Variant tag error: {error}", file=sys.stderr)
         return 1
 
-    upgrade_entries = upgrade_test_entries(
+    tests = cluster_test_entries(
         all_services, {svc["name"] for svc in selected}, rebuild, cache_repo
     )
-    tested = {entry["name"] for entry in upgrade_entries}
+    tested = {entry["name"] for entry in tests}
     build_matrix = {"include": expand_matrix_entries(selected, cache_repo)}
     merge_matrix = {
         "include": [
-            {**svc, "upgrade_tested": "true"} if svc["name"] in tested else svc
+            {**svc, "cluster_tested": "true"} if svc["name"] in tested else svc
             for svc in selected
         ]
     }
-    upgrade_matrix = {"include": upgrade_entries}
+    cluster_test_matrix = {"include": tests}
     dump("Final build matrix payload", build_matrix)
     dump("Final merge matrix payload", merge_matrix)
-    dump("Final upgrade test matrix payload", upgrade_matrix)
-    write_output(build_matrix, merge_matrix, has_work, upgrade_matrix)
+    dump("Final cluster test matrix payload", cluster_test_matrix)
+    write_output(build_matrix, merge_matrix, has_work, cluster_test_matrix)
     return 0
 
 
