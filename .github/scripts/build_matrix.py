@@ -194,6 +194,14 @@ def expand_matrix_entries(
     return entries
 
 
+def variant_values(svc: Dict[str, str], cfg: Dict[str, object]) -> Dict[str, str]:
+    return renderer.template_values(
+        pathlib.Path(svc["dockerfile"]),
+        cfg.get("versionArgs", []),
+        svc["build_args"],
+    )
+
+
 def variant_tag_errors(services: Sequence[Dict[str, str]]) -> List[str]:
     errors: List[str] = []
     owners: Dict[Tuple[str, str], str] = {}
@@ -201,11 +209,7 @@ def variant_tag_errors(services: Sequence[Dict[str, str]]) -> List[str]:
         if "variant" not in svc:
             continue
         cfg = json.loads(pathlib.Path(svc["dir"], "service.json").read_text())
-        values = renderer.template_values(
-            pathlib.Path(svc["dockerfile"]),
-            cfg.get("versionArgs", []),
-            svc["build_args"],
-        )
+        values = variant_values(svc, cfg)
         for template in cfg.get("tagTemplates", []):
             tag = renderer.fill_template(template, values)
             owner = owners.setdefault((svc["name"], tag), svc["key"])
@@ -228,12 +232,7 @@ def variant_tag_errors(services: Sequence[Dict[str, str]]) -> List[str]:
 
 def local_image(svc: Dict[str, str]) -> str:
     cfg = json.loads(pathlib.Path(svc["dir"], "service.json").read_text())
-    values = renderer.template_values(
-        pathlib.Path(svc["dockerfile"]),
-        cfg.get("versionArgs", []),
-        svc["build_args"],
-    )
-    tag = renderer.fill_template(cfg["tagTemplates"][0], values)
+    tag = renderer.fill_template(cfg["tagTemplates"][0], variant_values(svc, cfg))
     return f"localhost/{svc['name']}:{tag}"
 
 
