@@ -7,7 +7,7 @@ ARG DEBIAN_BASE=docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7
 FROM ${RUST_BASE} AS ssync
 
 # renovate: datasource=github-tags depName=fosskar/ssync extractVersion=^v(?<version>.+)$
-ARG SSYNC_VERSION=0.20.2
+ARG SSYNC_VERSION=0.21.0
 
 RUN cargo install --locked --root /out \
         --git https://github.com/fosskar/ssync --tag "v${SSYNC_VERSION}" ssync
