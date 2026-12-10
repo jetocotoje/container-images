@@ -11,7 +11,7 @@ set -euo pipefail
 : "${PG_MAJOR:?}" "${VCHORD_VERSION:?}" "${PG_VERSION:?}" "${FLAVOUR:?}" "${OS:?}" "${PG_DIGEST:?}"
 
 # renovate: datasource=github-releases depName=cloudnative-pg/cloudnative-pg extractVersion=^v(?<version>.+)$
-CNPG_VERSION=1.30.2
+CNPG_VERSION=1.30.3
 
 image="$1"
 operand="ghcr.io/cloudnative-pg/postgresql:${PG_VERSION}-${FLAVOUR}-${OS}@${PG_DIGEST}"
