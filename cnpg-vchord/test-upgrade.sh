@@ -11,7 +11,7 @@ set -euo pipefail
 : "${PG_MAJOR:?}" "${VCHORD_VERSION:?}"
 
 # renovate: datasource=github-releases depName=cloudnative-pg/cloudnative-pg extractVersion=^v(?<version>.+)$
-CNPG_VERSION=1.30.3
+CNPG_VERSION=1.31.0
 
 from="$1"
 to="$2"
