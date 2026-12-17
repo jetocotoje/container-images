@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 ARG LIBRESPEED_VERSION=6.3.3@sha256:01c83d98e8226823b016f14212bfe477aafe9d185af4d75724833f0ce6b268a7
-ARG PHP_BASE=docker.io/library/php:8.6.0-apache-trixie@sha256:17e914da4f48db2a395f3a9e69206cd311b2d8dfdebc802477a31a69a246ecff
+ARG PHP_BASE=docker.io/library/php:8.6.1-apache-trixie@sha256:8c0454346bb27dd46d553b00107f837b99b1371dc742d9ae5675589c9b1b7f32
 
 FROM ghcr.io/librespeed/speedtest:${LIBRESPEED_VERSION} AS source
 
