@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-ARG SABNZBD_VERSION=5.2.0@sha256:94da7f63d4b60f7a7641494dc6f0d7a90468f4235dbc061e2dd4d1097c3a2619
+ARG SABNZBD_VERSION=5.2.0@sha256:ad31f86a7bcbdb6503ccef8e1df94b02271106de9d857de4ce9f303f3a46b810
 
 FROM ghcr.io/home-operations/sabnzbd:${SABNZBD_VERSION}
 
