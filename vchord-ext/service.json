@@ -3,11 +3,11 @@
   "versionArgs": ["VCHORD_VERSION"],
   "tagTemplates": ["{VCHORD_VERSION}-{PG_MAJOR}", "{PG_MAJOR}"],
   "variants": {
-    "18": {"PG_MAJOR": "18", "PG_VERSION": "18.7", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:3ae1bbf4c8773c831772b1bb0417d85b2fdb47d8cd7776fbc14db664b14341f7"},
-    "19": {"PG_MAJOR": "19", "PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:c98daa9274fa5da9b4f5d42a424736cd5465838f5bda218f86f3e41a8a90ce3f"}
+    "18": {"PG_MAJOR": "18", "PG_VERSION": "18.7", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:eae88abddd945909bae3b056b1084cac76c6ac80595dd9a0eccc0f5942694e0c"},
+    "19": {"PG_MAJOR": "19", "PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "bookworm", "PG_DIGEST": "sha256:cb228b03202081cdc71a10865e6a70c2ea7ef2e6fab9fe238c88b7f0d3c98828"}
   },
   "clusterTests": [
-    {"script": "test-cluster.sh", "toVariant": "18", "env": {"PG_VERSION": "18.7", "FLAVOUR": "standard", "OS": "trixie", "PG_DIGEST": "sha256:4c7059a6c3e560e40347075e8a929c6a62aa3ca87daa0b7d53129f90212de6d5"}},
-    {"script": "test-cluster.sh", "toVariant": "19", "env": {"PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "trixie", "PG_DIGEST": "sha256:9955fe9f9b675c4c4ac3891b96ea58a69dc7e029211c9d6a6cd1b2b68deb57c9"}}
+    {"script": "test-cluster.sh", "toVariant": "18", "env": {"PG_VERSION": "18.7", "FLAVOUR": "standard", "OS": "trixie", "PG_DIGEST": "sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54"}},
+    {"script": "test-cluster.sh", "toVariant": "19", "env": {"PG_VERSION": "19.0", "FLAVOUR": "standard", "OS": "trixie", "PG_DIGEST": "sha256:3cf030e4f55fe5cc8f1ca8b8cd8ae0de8f6a3e532500a6d6e4c13131e99f559c"}}
   ]
 }
