@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
-ARG AURRAL_VERSION=3.5.2@sha256:3d00eb6d6d83842a39e511586b8bc292b46baabc1d55b2f998625e23354851ef
+ARG AURRAL_VERSION=3.6.0@sha256:e08ebec9a4c3a81de7f6faad1e8ce9272b70d82e1bb2ed0feaaf9f4005adaa7a
 
 FROM ghcr.io/lklynet/aurral:${AURRAL_VERSION}
 
